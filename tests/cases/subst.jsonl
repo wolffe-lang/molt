@@ -1,0 +1,29 @@
+{"name":"subst-s-zero","argv":["s/a/b/0"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-s-pp","argv":["s/a/b/pp"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-s-gg","argv":["s/a/b/gg"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-s-two-numbers","argv":["s/a/b/2/3"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-s-gp-order","argv":["-n","s/a/b/pg"],"stdin":{"text":"aa\n"},"section":"subst"}
+{"name":"subst-s-N-g","argv":["s/a/b/2g"],"stdin":{"text":"aaaa\n"},"section":"subst"}
+{"name":"subst-s-w-stdout","argv":["-n","s/a/b/w /dev/stdout"],"stdin":{"text":"a\nc\n"},"section":"subst"}
+{"name":"subst-unterminated-s","argv":["s/a/b"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-unknown-s-opt","argv":["s/a/b/q"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-repl-t","argv":["s/a/x\\ty/"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-repl-unknown-escape","argv":["s/a/\\q/"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-repl-trailing-backslash","argv":["s/a/x\\/"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-repl-amp","argv":["s/a/x&y/"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-delim-custom","argv":["s|a|b|"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-delim-escaped","argv":["s,a\\,b,X,"],"stdin":{"text":"a,b\n"},"section":"subst"}
+{"name":"subst-delim-addr","argv":["-n","\\%a%p"],"stdin":{"text":"a\nb\n"},"section":"subst"}
+{"name":"subst-delim-addr-escaped","argv":["-n","\\%a\\%b%p"],"stdin":{"text":"a%b\nb\n"},"section":"subst"}
+{"name":"subst-delim-newline","argv":["s\na\nb\n"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-delim-re-special","argv":["s.a.b."],"stdin":{"text":"xa\n"},"section":"subst"}
+{"name":"subst-ref-too-high","argv":["s/\\(a\\)/\\2/"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-ref-too-high-E","argv":["-E","s/(a)/\\2/"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-global-groups","argv":["-E","s/(a)(b)?/[\\1\\2]/g"],"stdin":{"text":"aba\n"},"section":"subst"}
+{"name":"subst-repl-newline","argv":["s/a/x\\ny/"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-repl-literal-newline","argv":["s/a/x\\\ny/"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-d3-repl-delim-escaped","argv":["s/a/\\//"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-w-file","argv":["s/a/b/w out"],"stdin":{"text":"a\nc\na\n"},"tree":true,"section":"subst"}
+{"name":"subst-w-file-twice","argv":["-e","s/a/b/w out","-e","s/c/d/w out"],"stdin":{"text":"a\nc\n"},"tree":true,"section":"subst"}
+{"name":"subst-w-stderr","argv":["-n","s/a/b/w /dev/stderr"],"stdin":{"text":"a\nc\n"},"section":"subst"}
+{"name":"subst-w-unwritable","argv":["s/a/b/w /nonexistent-dir/out"],"stdin":{"text":"a\n"},"section":"subst"}
