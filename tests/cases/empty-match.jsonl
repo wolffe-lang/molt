@@ -16,7 +16,7 @@
 {"name":"empty-match-ere-alt","argv":["-E","s/b*|c/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
 {"name":"empty-match-word-b","argv":["s/\\b/|/g"],"stdin":{"text":"ab cd\n"},"section":"empty-match"}
 {"name":"empty-match-word-lt","argv":["s/\\</</g"],"stdin":{"text":"ab cd\n"},"section":"empty-match"}
-{"name":"empty-match-word-B","argv":["s/\\B/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-word-not-b","argv":["s/\\B/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
 {"name":"empty-match-print","argv":["-n","s/x*/-/gp"],"stdin":{"text":"abc\n"},"section":"empty-match"}
 {"name":"empty-match-after-match","argv":["s/a\\|x*/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
 {"name":"empty-match-e2-backref-empty","argv":["s/\\(x*\\)\\1/-/g"],"stdin":{"text":"ab\n"},"section":"empty-match"}
