@@ -55,7 +55,9 @@ class Run(unittest.TestCase):
         self.assertEqual(moved['g'][5], 'was f')
 
     def test_a_file_size_limit_cuts_writes_without_a_signal(self):
-        out = self.run_case({'fsize': 10, 'tree': True, 'argv': ['-c', 'printf 0123456789abcdef > f; echo "rc=$?"']})
+        # through cat: a shell's own printf may flush what it could not write to its stdout instead
+        out = self.run_case({'fsize': 10, 'tree': True,
+                             'argv': ['-c', 'printf 0123456789abcdef | cat > f; echo "rc=$?"']})
         self.assertEqual(out[2], 0, 'SIGXFSZ is ignored, so the write fails and the shell goes on')
         self.assertEqual(bytes.fromhex(out[0]), b'rc=1\n')
         self.assertEqual(self.entries(out)['f'][3], b'0123456789'.hex())
