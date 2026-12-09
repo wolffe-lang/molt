@@ -39,8 +39,19 @@ two-line notice. `tools/check-vendor` checks the copies against the digests in
 `vendor.toml`, and with `--upstream` against that commit itself. molt's own
 engine code sits beside the copies in files named `sed_*.lu`: sed's regex
 dialect where it parts from grep's, and the search a pattern space needs when
-it holds a newline (sed's `.` matches one; the carried engine never crosses its
-line terminator, so molt picks a terminator byte the pattern space lacks).
+it holds a newline.
+
+The carried engine never lets a match cross its line terminator, while sed's
+`.` and `[^x]` match a newline in the pattern space. A terminator only matters
+when that byte is in the text searched, so each search uses a compile whose
+terminator is a byte that neither the pattern space nor the pattern holds:
+newline, else NUL, else the first other byte value both lack (compiled when
+first needed). The carried engine, its DFA and its backtracker included, stays
+exact for every pattern space but one holding all 256 byte values. That one is
+searched by molt's own byte-at-a-time executor over the same compiled program
+with no terminator; a backreference there is refused with a message and status
+4 (`src/run_test.lu` pins it). The rows `regex-newline-nul-*` and
+`regex-all-bytes-*` cover both paths.
 
 ## How molt picks submatches
 
