@@ -1,0 +1,3 @@
+{"name":"write-command-s-w","argv":["-e","s/a/b/w out","-e","$r out"],"stdin":{"text":"a\nc\n"},"section":"write-command"}
+{"name":"write-command-w-stderr","argv":["-n","w /dev/stderr"],"stdin":{"text":"a\n"},"section":"write-command"}
+{"name":"write-command-w-unwritable","argv":["w /nonexistent-dir/out"],"stdin":{"text":"a\n"},"section":"write-command"}
