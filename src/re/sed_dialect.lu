@@ -1,0 +1,80 @@
+// molt's own file in the carried engine's module (the vendored files beside it
+// are scent's, unchanged). sed's regex dialect where it parts from grep's,
+// which the carried parser reads: measured with black-box runs of GNU sed 4.10
+// (POSIX XBD 9 and GNU sed's manual for the syntax; no GNU source read).
+//
+// sed's ERE refuses a repetition operator with nothing before it, at the start
+// of the pattern, after `(`, after `|` and after a leading `^`; an ERE `{` with
+// no closing `}` is "Unmatched \{", and an ERE `)` with no `(` is "Unmatched ) or
+// \)". grep reads all three literally. The escapes sed
+// adds (`\n`, `\t`) are bytes already when a pattern gets here.
+
+// A character as the byte it is (ASCII here).
+fn sed_ch(c: char) -> byte {
+    c as int as byte
+}
+
+fn sed_bracket_end(pat: List[byte], at: int) -> int {
+    // `at` is a bracket's `[`; answer the index after its `]`, or pat.len.
+    var i = at + 1
+    if i < pat.len && pat[i] == sed_ch('^') { i += 1 }
+    if i < pat.len && pat[i] == sed_ch(']') { i += 1 }
+    while i < pat.len {
+        let b = pat[i]
+        if b == sed_ch(']') { return i + 1 }
+        if b == sed_ch('[') &&
+            i + 1 < pat.len &&
+            (pat[i + 1] == sed_ch(':') || pat[i + 1] == sed_ch('=') || pat[i + 1] == sed_ch('.')) {
+            let kind = pat[i + 1]
+            i += 2
+            while i + 1 < pat.len && !(pat[i] == kind && pat[i + 1] == sed_ch(']')) { i += 1 }
+            i += 2
+            continue
+        }
+        i += 1
+    }
+    pat.len
+}
+
+/// GNU sed's error for a pattern its dialect refuses where grep's reads on, or "".
+pub fn sed_dialect_error(pat: List[byte], extended: bool) -> str {
+    if !extended { return "" }
+    var start = true
+    var depth = 0
+    var i = 0
+    while i < pat.len {
+        let b = pat[i]
+        if b == sed_ch('\\') {
+            i += 2
+            start = false
+            continue
+        }
+        if b == sed_ch('[') {
+            i = sed_bracket_end(pat, i)
+            start = false
+            continue
+        }
+        let quantifier = b == sed_ch('*') ||
+            b == sed_ch('+') ||
+            b == sed_ch('?') ||
+            b == sed_ch('{')
+        if quantifier && start { return "Invalid preceding regular expression" }
+        if b == sed_ch('{') {
+            var j = i + 1
+            while j < pat.len &&
+                (pat[j] >= sed_ch('0') && pat[j] <= sed_ch('9') || pat[j] == sed_ch(',')) {
+                j += 1
+            }
+            if j == pat.len { return "Unmatched \\{{" }
+        }
+        if b == sed_ch('(') { depth += 1 }
+        if b == sed_ch(')') {
+            if depth == 0 { return "Unmatched ) or \\)" }
+            depth -= 1
+        }
+        let caret_at_start = b == sed_ch('^') && start
+        start = b == sed_ch('(') || b == sed_ch('|') || caret_at_start
+        i += 1
+    }
+    ""
+}
