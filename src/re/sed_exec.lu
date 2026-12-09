@@ -1,0 +1,124 @@
+// molt's own file in the carried engine's module. A sed regex finds the
+// leftmost-longest overall match, empty matches included, in a pattern space
+// that may hold a newline (after N, G, H or a replacement with `\n`): sed's `.`
+// and `[^x]` match it, where the carried engine never lets a match cross its
+// line terminator. A terminator only matters when that byte is in the window,
+// so each regex is compiled twice, with newline and with NUL as the
+// terminator, and a search uses a compile whose terminator is absent from both
+// the pattern and the window. A window holding both bytes needs an executor of
+// molt's own, which this build does not have yet.
+
+/// One sed regex, compiled for each terminator a search may need.
+pub struct SedRegex {
+    by_newline: Regex,
+    by_nul: Regex,
+    newline_free: bool,
+    nul_free: bool,
+    /// How many groups the pattern opens.
+    groups: int,
+}
+
+/// The two compiles' scratch, one per SedRegex.
+pub struct SedWork {
+    by_newline: Workspace,
+    by_nul: Workspace,
+}
+
+fn sed_options(extended: bool, icase: bool, terminator: byte) -> Options {
+    Options {
+        extended: extended,
+        icase: icase,
+        word: false,
+        whole: false,
+        terminator: terminator,
+        utf8: false,
+    }
+}
+
+fn sed_holds(pat: List[byte], lo: int, hi: int, b: byte) -> bool {
+    var i = lo
+    while i < hi {
+        if pat[i] == b { return true }
+        i += 1
+    }
+    false
+}
+
+/// Compile a sed pattern (sed's escapes already bytes). `invalid` leaves GNU's
+/// text in `d`: the dialect's own errors first, then the carried parser's.
+pub fn sed_compile(pat: List[byte], extended: bool, icase: bool, mut d: Diagnostics) -> SedRegex ! {
+    invalid,
+} {
+    let refused = sed_dialect_error(pat, extended)
+    if refused != "" {
+        message(mut d, 0, false, refused)
+        return invalid
+    }
+    let newline_options = sed_options(extended, icase, 10 as byte)
+    let by_newline = compile([copy pat], newline_options, mut d)?
+    let by_nul = compile([copy pat], sed_options(extended, icase, 0 as byte), mut d)?
+    var counting = diagnostics_new()
+    let parsed = parse(pat, newline_options, mut counting, 0)
+    SedRegex {
+        by_newline: by_newline,
+        by_nul: by_nul,
+        newline_free: !sed_holds(pat, 0, pat.len, 10 as byte),
+        nul_free: !sed_holds(pat, 0, pat.len, 0 as byte),
+        groups: parsed.group,
+    }
+}
+
+/// Fresh scratch for one SedRegex.
+pub fn sed_work(r: SedRegex) -> SedWork {
+    SedWork { by_newline: workspace_new(r.by_newline), by_nul: workspace_new(r.by_nul) }
+}
+
+// 1: search the newline compile, 2: the NUL compile, 0: neither is exact here.
+fn sed_choice(r: SedRegex, bytes: List[byte], lo: int, hi: int) -> int {
+    if r.newline_free && !sed_holds(bytes, lo, hi, 10 as byte) { return 1 }
+    if r.nul_free && !sed_holds(bytes, lo, hi, 0 as byte) { return 2 }
+    0
+}
+
+/// A search finds no match, or meets a window it cannot search exactly.
+pub error SearchErrors = {none, unsupported}
+
+/// The leftmost-longest match starting at or after `from`, possibly empty.
+/// Anchors and word edges see the whole window lo..hi.
+pub fn sed_search(
+    r: SedRegex,
+    mut w: SedWork,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    from: int,
+) -> Span ! SearchErrors {
+    let choice = sed_choice(r, bytes, lo, hi)
+    if choice == 0 { return unsupported }
+    if choice == 1 {
+        return find_span(
+            r.by_newline,
+            mut w.by_newline,
+            bytes,
+            lo,
+            hi,
+            from,
+            false,
+            false,
+            false,
+        ) else {
+            return none
+        }
+    }
+    find_span(r.by_nul, mut w.by_nul, bytes, lo, hi, from, false, false, false) else { return none }
+}
+
+/// Whether the regex matches anywhere in the window.
+pub fn sed_matches(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) -> bool ! {
+    unsupported,
+} {
+    let choice = sed_choice(r, bytes, lo, hi)
+    if choice == 0 { return unsupported }
+    if choice == 1 { return line_matches(r.by_newline, mut w.by_newline, bytes, lo, hi) }
+    line_matches(r.by_nul, mut w.by_nul, bytes, lo, hi)
+}
