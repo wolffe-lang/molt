@@ -3,7 +3,10 @@
 directory a case leaves behind. tools/oracle.py's run() is called directly, with
 /bin/sh standing in for both programs, so this runs anywhere without GNU sed or
 molt. Own code."""
+import contextlib
 import importlib.util
+import io
+import json
 import pathlib
 import tempfile
 import unittest
@@ -67,7 +70,37 @@ class Run(unittest.TestCase):
         self.assertEqual(out[1], "sed: couldn't open temporary file ./sedXXXXXX: Permission denied\n")
 
 
+class Load(unittest.TestCase):
+    def load(self, files):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, lines in files.items():
+                (pathlib.Path(tmp) / name).write_text(''.join(json.dumps(c) + '\n' for c in lines))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                try:
+                    return oracle.load_cases(pathlib.Path(tmp)), out.getvalue()
+                except SystemExit as e:
+                    return e.code, out.getvalue()
+
+    def test_cases_load_in_file_order(self):
+        cases, _ = self.load({'b.jsonl': [{'name': 'b-1', 'argv': []}], 'a.jsonl': [{'name': 'a-1', 'argv': []}]})
+        self.assertEqual([c['name'] for c in cases], ['a-1', 'b-1'])
+
+    def test_a_name_twice_is_refused(self):
+        code, out = self.load({'a.jsonl': [{'name': 'a-1', 'argv': []}], 'b.jsonl': [{'name': 'a-1', 'argv': []}]})
+        self.assertEqual(code, 2)
+        self.assertIn('oracle: REFUSED: two cases share the name a-1', out)
+
+    def test_names_that_differ_only_in_case_are_refused(self):
+        # each case's scratch directory and diff file is named by the case; macOS folds case
+        code, out = self.load({'a.jsonl': [{'name': 'word-b', 'argv': []}, {'name': 'word-B', 'argv': []}]})
+        self.assertEqual(code, 2)
+        self.assertIn('oracle: REFUSED: two cases share the name word-b, ignoring case', out)
+
+
 if __name__ == '__main__':
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Run))
+    suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(Run),
+                                unittest.defaultTestLoader.loadTestsFromTestCase(Load)])
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
     print(('PASS' if result.wasSuccessful() else 'FAIL') + ' oracle-harness')
     raise SystemExit(not result.wasSuccessful())
