@@ -1,0 +1,34 @@
+# The regex engine molt carries: scent's src/re at one commit, copied byte for byte.
+# Each copy starts with the two notice lines below and is otherwise upstream's file;
+# tools/check-vendor checks that offline against the digests here, and with
+# --upstream against the commit itself. molt's own engine code sits beside the
+# copies in files named sed_*.lu. driver.lu is scent's test-only protocol for its
+# own tools and is not carried.
+[scent]
+repo = "https://github.com/wolffe-lang/scent"
+rev = "bc3be25a1a400cc0a384c500c5b413bd918d3007"
+upstream = "src/re"
+local = "src/re"
+notice = [
+    "//! Vendored from wolffe-lang/scent src/re at bc3be25a1a400cc0a384c500c5b413bd918d3007.",
+    "//! Only these two lines differ from upstream; tools/check-vendor compares the rest.",
+]
+excluded = ["driver.lu"]
+
+[scent.files]
+"backref.lu" = "0580ed183d0952b857df90947d51bb4da985ee3123b7d2ee2523c223273fc977"
+"byte_vm.lu" = "6b6e89f9d96d54f9f18d5888b4e2deff5154db483d7eeccb561cf92e6ad338c4"
+"compile.lu" = "2e65960dd706ddacc01243e26ceb6c37b22fac3df80d624f810a6fac7a24730e"
+"compile_test.lu" = "6cac958819d2c2b2d282ed7613809cb476e4990ef544158ac67d69ad136c073c"
+"ctype.lu" = "a4cb601b7e0dc51c79c5e954e97425b23ea881ea6d6745f13ea2d85d0283ca01"
+"ctype_tables.lu" = "e32c4372502c4a536d352abda91b95cb6f25b187a1d617bc6241953ecada5c4a"
+"dfa.lu" = "ff64ab11f5cb3baedcca945681d9de4db565158ece36bf8799d700741784a322"
+"dfa_test.lu" = "8e93daa6c778e282a3e35e8730fc868286b21b36c3f55e7e1c4da313c706b1ad"
+"linear.lu" = "fd995ce2861c609a53925a7f96018b38296b3d5a0080dd53a98b3a803779febb"
+"linear_test.lu" = "e52d1a62e8beff74da21525b24944c06c14c36f72a118da09a570abdb3c29c92"
+"parse.lu" = "84ae07d56cd38bbf5c84a3ab9598aeb7a683bc0569665d2f609f33746e04867b"
+"prefilter.lu" = "c3593a4809dc157c8777b9f8f06656aeb02db4ed8d395531c7189ef9d611e80c"
+"prefilter_test.lu" = "18b541c132e960346214350a5873035b4472315fc79f22d5e229fa4f483b525b"
+"re.lu" = "ecfd476b08448bfbcb72e85b4c9e026222f89d13cb3d09003a83bd80479c093c"
+"utf8.lu" = "adccb95654694e733b756b1a59b14c2dfebcb84c1133cbb751fd53f9992f812f"
+"utf8_parse.lu" = "d33fa6fa849263b282c970ff660bbfad4bf7315d52ff9b40d722d498420eaa9b"

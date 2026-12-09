@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""check-vendor: the regex engine molt carries is scent's at the pinned commit, byte for byte.
+
+    python3 -I tools/check-vendor              each copy against vendor.toml's digests (offline)
+    python3 -I tools/check-vendor --upstream   the same, then against the commit itself (git fetch)
+
+Every copy in src/re begins with exactly vendor.toml's notice lines; what follows them is upstream's
+file, whose sha256 vendor.toml records. Every other file in src/re is molt's own and is named
+sed_*.lu. With --upstream, the commit's src/re must hold exactly the recorded files plus the excluded
+ones, each recorded file with its recorded digest and equal to the copy after its notice.
+Prints one row per check, `FAIL vendor-identity <file> <why>` for a failure, then
+`VENDOR rows=N failed=M`; exits 1 when any row fails.
+"""
+import hashlib
+import pathlib
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+PIN = tomllib.loads((ROOT / 'vendor.toml').read_text())['scent']
+rows = failed = 0
+
+
+def row(ok, name, why):
+    global rows, failed
+    rows += 1
+    if ok:
+        print('PASS vendor-identity %s %s' % (name, why))
+    else:
+        failed += 1
+        print('FAIL vendor-identity %s %s' % (name, why))
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def body(name):
+    """The copy's bytes after its notice, or None when the notice is not exactly there."""
+    data = (ROOT / PIN['local'] / name).read_bytes()
+    notice = ''.join(line + '\n' for line in PIN['notice']).encode()
+    return data[len(notice):] if data.startswith(notice) else None
+
+
+def offline():
+    local = ROOT / PIN['local']
+    recorded = PIN['files']
+    for name in sorted(p.name for p in local.iterdir()):
+        if name in recorded:
+            continue
+        row(name.startswith('sed_') and name.endswith('.lu'), name, "molt's own file (sed_*.lu)")
+    for name, digest in sorted(recorded.items()):
+        if not (local / name).is_file():
+            row(False, name, 'the copy is missing')
+            continue
+        rest = body(name)
+        if rest is None:
+            row(False, name, 'the notice lines are not exactly vendor.toml\'s')
+            continue
+        row(sha(rest) == digest, name, 'upstream bytes after the notice, sha256 %s' % digest[:12])
+    for name in PIN.get('excluded', []):
+        row(not (local / name).exists(), name, 'excluded upstream file is not carried')
+
+
+def upstream():
+    with tempfile.TemporaryDirectory(prefix='molt-vendor-') as tmp:
+        git = ['git', '-C', tmp, '-c', 'init.defaultBranch=trunk']
+        subprocess.run(git + ['init', '-q'], check=True)
+        r = subprocess.run(git + ['fetch', '-q', '--depth', '1', PIN['repo'], PIN['rev']], capture_output=True, text=True)
+        if r.returncode != 0:
+            print('VENDOR-FETCH-FAILURE %s %s: %s' % (PIN['repo'], PIN['rev'], r.stderr.strip()))
+            sys.exit(75)
+        head = subprocess.run(git + ['rev-parse', 'FETCH_HEAD'], capture_output=True, text=True, check=True).stdout.strip()
+        row(head == PIN['rev'], 'commit', 'fetched %s' % head)
+        names = subprocess.run(git + ['ls-tree', '--name-only', 'FETCH_HEAD', PIN['upstream'] + '/'],
+                               capture_output=True, text=True, check=True).stdout.split()
+        names = sorted(n.split('/')[-1] for n in names)
+        want = sorted(list(PIN['files']) + PIN.get('excluded', []))
+        row(names == want, 'file-set', 'upstream holds %d files, recorded and excluded %d' % (len(names), len(want)))
+        for name, digest in sorted(PIN['files'].items()):
+            data = subprocess.run(git + ['show', 'FETCH_HEAD:%s/%s' % (PIN['upstream'], name)],
+                                  capture_output=True, check=True).stdout
+            row(sha(data) == digest and body(name) == data, name, 'equal to the commit\'s file')
+
+
+def main():
+    offline()
+    if '--upstream' in sys.argv[1:]:
+        upstream()
+    print('VENDOR rows=%d failed=%d' % (rows, failed))
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
