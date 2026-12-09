@@ -9,6 +9,6 @@ fn main() {
     assert(cli.action(["sed".bytes(), "p".bytes()]) == "not-yet")
     assert(cli.action(["sed".bytes(), "--version".bytes(), "x".bytes()]) == "not-yet")
     let usage = cli.usage_lines("sed")
-    assert(usage[0] == "Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...")
+    assert(usage[0] == "Usage: sed [OPTION]... {{script-only-if-no-other-script}} [input-file]...")
     assert(cli.version_lines()[0] == "molt 0.1.0")
 }
