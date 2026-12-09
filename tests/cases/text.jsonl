@@ -1,0 +1,20 @@
+{"name":"text-bang-range-c","argv":["2,3!c\\\nX"],"stdin":{"text":"1\n2\n3\n4\n"},"section":"text"}
+{"name":"text-range-c","argv":["2,3c X"],"stdin":{"text":"1\n2\n3\n4\n"},"section":"text"}
+{"name":"text-range-c-bang-dollar","argv":["$!c X"],"stdin":{"text":"1\n2\n"},"section":"text"}
+{"name":"text-a-one-line","argv":["1a foo"],"stdin":{"text":"x\ny\n"},"section":"text"}
+{"name":"text-a-backslash","argv":["-e","1a\\","-e","foo"],"stdin":{"text":"x\n"},"section":"text"}
+{"name":"text-a-backslash-ws","argv":["1a\\  foo"],"stdin":{"text":"x\n"},"section":"text"}
+{"name":"text-a-ws-strip","argv":["1a    foo"],"stdin":{"text":"x\n"},"section":"text"}
+{"name":"text-a-multi","argv":["1a\\\nfoo\\\nbar"],"stdin":{"text":"x\n"},"section":"text"}
+{"name":"text-a-then-d","argv":["-e","1{a X","-e","d}"],"stdin":{"text":"x\ny\n"},"section":"text"}
+{"name":"text-a-then-n","argv":["-e","1a X","-e","n"],"stdin":{"text":"1\n2\n"},"section":"text"}
+{"name":"text-a-then-q","argv":["-e","1a X","-e","1q"],"stdin":{"text":"1\n2\n"},"section":"text"}
+{"name":"text-a-empty","argv":["1a"],"stdin":{"text":"x\n"},"section":"text"}
+{"name":"text-i-one-line","argv":["1i foo"],"stdin":{"text":"x\n"},"section":"text"}
+{"name":"text-i-multi-e","argv":["-e","1i\\","-e","foo\\","-e","bar"],"stdin":{"text":"x\n"},"section":"text"}
+{"name":"text-c-one-line","argv":["1c foo"],"stdin":{"text":"x\ny\n"},"section":"text"}
+{"name":"text-c-last","argv":["$c end"],"stdin":{"text":"x\ny"},"section":"text"}
+{"name":"text-a-last-nonl","argv":["$a end"],"stdin":{"text":"x\ny"},"section":"text"}
+{"name":"text-e-a-split","argv":["-e","1a\\","-e","x"],"stdin":{"text":"1\n"},"section":"text"}
+{"name":"text-empty-file","argv":["-i","$a end","f"],"stdin":{"text":""},"files":{"f":{"text":""}},"section":"text"}
+{"name":"text-a-i-c","argv":["-i","-e","1i top","-e","$a end","f"],"stdin":{"text":""},"files":{"f":{"text":"x\n"}},"section":"text"}
