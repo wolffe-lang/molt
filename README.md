@@ -7,7 +7,9 @@ byte with GNU sed 4.10.
 
 This is the scaffold: the toolchain and oracle pins, the byte harness, the
 regex engine and CI. `molt --help` and `molt --version` work. No sed command
-is implemented yet, and `tests/cases/` holds no case.
+is implemented yet. The first build that runs scripts is planned in
+`notes/first-light.md`; its rows arrive in `tests/cases/` before the code, so
+every one of them differs from GNU sed today.
 
 ## How it is checked
 
