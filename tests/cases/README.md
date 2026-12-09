@@ -26,3 +26,10 @@ section field:
 `m1-generated.jsonl` is written by `tools/m1-cases` (the product is in its
 header and in `notes/first-light.md`); CI and the local gate check that it is
 current and at its floor.
+
+Rows for what comes after the first light, by area, committed before the code
+that makes them agree: `multiline` (N, n, D, P, G, H, x), `addressing`, `text`
+(a, i, c), `translate` (y), `quit` (q, =), `block` ({ }), `branch` (b, t,
+labels), `script-file` (-f), `null-data` (-z), `option` (-u and the refused
+options), `dialect` (the rest of sed's regex syntax), `stress`,
+`write-command` (w), `m-flag` (M), `list` (l) and `insert-command`.
