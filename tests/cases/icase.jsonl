@@ -1,0 +1,11 @@
+{"name":"icase-subst","argv":["s/b/x/I"],"stdin":{"text":"ABC\n"},"section":"icase"}
+{"name":"icase-subst-lower-flag","argv":["s/b/x/i"],"stdin":{"text":"ABC\n"},"section":"icase"}
+{"name":"icase-address","argv":["-n","/b/Ip"],"stdin":{"text":"ABC\nxyz\n"},"section":"icase"}
+{"name":"icase-range","argv":["s/[a-b]/x/Ig"],"stdin":{"text":"ABCab\n"},"section":"icase"}
+{"name":"icase-class-lower","argv":["s/[[:lower:]]/x/Ig"],"stdin":{"text":"aB1\n"},"section":"icase"}
+{"name":"icase-class-upper","argv":["s/[[:upper:]]/x/Ig"],"stdin":{"text":"aB1\n"},"section":"icase"}
+{"name":"icase-backref","argv":["s/\\(b\\)\\1/x/I"],"stdin":{"text":"bB\n"},"section":"icase"}
+{"name":"icase-high-byte","argv":["s/\u00e9/x/I"],"stdin":{"base64":"yekK"},"section":"icase"}
+{"name":"icase-negclass","argv":["s/[^a]/x/Ig"],"stdin":{"text":"aA\n"},"section":"icase"}
+{"name":"icase-i2-bracket-icase-range","argv":["s/[B-C]/x/Ig"],"stdin":{"text":"abcABC\n"},"section":"icase"}
+{"name":"icase-i2-I-backref-ere","argv":["-E","s/(a)\\1/x/I"],"stdin":{"text":"aA\n"},"section":"icase"}
