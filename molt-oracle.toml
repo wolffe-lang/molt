@@ -10,8 +10,11 @@
 # answer on 2026-12-09, so a GNU mirror is tried after it; the digest decides
 # either way.
 #
-# binary_sha256 is empty until the first build in the pinned image measures it.
-# While it is empty the harness compares no case.
+# binary_sha256 is the binary the first build in the pinned image staged
+# (2026-12-09, the pull request's first full CI run: its identity record and its
+# fetch log name the same digest). That binary imports none of glibc's regex
+# functions (re_search, re_compile_pattern, regcomp, regexec): its regex code is
+# its own.
 [oracle]
 version = "4.10"
 version_line = "sed (GNU sed) 4.10"
@@ -23,7 +26,7 @@ signing_fingerprint = "155D3FC500C834486D1EEA677FD9FCCB000BEEEE"
 configure_args = []
 image = "docker.io/library/ubuntu:24.04@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55"
 glibc_line = "ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39"
-binary_sha256 = ""
+binary_sha256 = "312dc600ca99ad1b86a5bcea0e04ebab1952fed77b423dc4fb8c9ea0296ec20a"
 
 [oracle.env]
 LC_ALL = "C"
