@@ -7,12 +7,14 @@ Shape of wolffe-lang/scent bc3be25a tools/oracle.py; own code.
 
 Each case in tests/cases/*.jsonl (one JSON object a line) names `argv` (after argv[0]),
 and may give `stdin` and `files` ({"text": …} or {"base64": …}, optional "mode"; or
-{"kind": "dir"} or {"kind": "symlink", "target": …}), `env`, and `tree: true` to compare
-the directory after the run. Both programs run as `sed` (GNU sed names itself by argv[0]),
+{"kind": "dir"}, {"kind": "symlink", "target": …} or {"kind": "hardlink", "target": an
+earlier file}), `env`, and `tree: true` to compare the directory after the run. Both programs run as `sed` (GNU sed names itself by argv[0]),
 or as the case's `argv0` when it gives one,
 in fresh, identical directories with LC_ALL=C, a scratch HOME, SHELL=/bin/sh and TERM=dumb.
-stdout, stderr, the status and, for `tree` cases, every entry's type, mode, target and
-bytes are compared. One normalisation: in a stderr line naming an -i temporary file, the
+stdout, stderr, the status and, for `tree` cases, every entry's type, mode, target,
+bytes, link count and inode identity are compared: `was P,Q` when the entry is the inode
+the paths P and Q named before the run, `new` otherwise (an -i edit renames a new file
+over its operand). One normalisation: in a stderr line naming an -i temporary file, the
 six random characters after `/sed` are masked.
 
 tests/divergences.json holds published differences: {name: {rule, case_sha256, gnu, molt}},
@@ -51,12 +53,24 @@ def prepare(work, case):
         elif kind == 'symlink':
             dest.symlink_to(spec['target'])
             continue
+        elif kind == 'hardlink':
+            os.link(work / spec['target'], dest)
+            continue
         else:
             dest.write_bytes(data(spec))
         dest.chmod(spec.get('mode', 0o755 if kind == 'dir' else 0o644))
 
 
-def tree(work):
+def inodes(work):
+    """{(device, inode): [the paths that name it]} before the run."""
+    seen = {}
+    for path in sorted(work.rglob('*')):
+        st = path.lstat()
+        seen.setdefault((st.st_dev, st.st_ino), []).append(str(path.relative_to(work)))
+    return seen
+
+
+def tree(work, before):
     out = []
     for path in sorted(work.rglob('*')):
         st = path.lstat()
@@ -70,6 +84,8 @@ def tree(work):
                 entry += ['file', path.read_bytes().hex()]
             except OSError as e:
                 entry += ['file', 'unreadable: ' + e.strerror]
+        names = before.get((st.st_dev, st.st_ino))
+        entry += [st.st_nlink, 'was ' + ','.join(names) if names else 'new']
         out.append(entry)
     return out
 
@@ -81,6 +97,7 @@ def unlock(work):
 
 def run(binary, case, work):
     prepare(work, case)
+    before = inodes(work)
     env = {'PATH': os.defpath, 'HOME': str(work.parent), 'LC_ALL': 'C', 'SHELL': '/bin/sh', 'TERM': 'dumb'}
     env.update(case.get('env', {}))
     try:
@@ -91,7 +108,7 @@ def run(binary, case, work):
         outcome = [r.stdout.hex(), stderr, r.returncode]
     except subprocess.TimeoutExpired:
         outcome = ['', 'HARNESS TIMEOUT', 124]
-    outcome.append(tree(work) if case.get('tree') else None)
+    outcome.append(tree(work, before) if case.get('tree') else None)
     unlock(work)
     return outcome
 
