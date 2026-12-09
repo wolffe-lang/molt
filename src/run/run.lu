@@ -214,7 +214,7 @@ fn regex_matches(mut st: Run, index: int, ps: List[byte]) -> bool ! {fatal} {
     if k < 0 { return false }
     re.sed_matches(st.regexes[k], mut st.work[k], ps, 0, ps.len) else |_| {
         eprint(
-            "{st.program}: a pattern space holding both a newline and a NUL is not supported yet",
+            "{st.program}: a pattern space holding every byte value, under a regex with a backreference, is not supported yet",
         )
         st.status = 4
         return fatal
@@ -285,7 +285,7 @@ fn substitute(mut st: Run, s: script.Subst, mut ps: List[byte]) -> bool ! {fatal
             none => { break },
             unsupported => {
                 eprint(
-                    "{st.program}: a pattern space holding both a newline and a NUL is not supported yet",
+                    "{st.program}: a pattern space holding every byte value, under a regex with a backreference, is not supported yet",
                 )
                 st.status = 4
                 return fatal

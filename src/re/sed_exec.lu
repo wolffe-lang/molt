@@ -3,10 +3,12 @@
 // that may hold a newline (after N, G, H or a replacement with `\n`): sed's `.`
 // and `[^x]` match it, where the carried engine never lets a match cross its
 // line terminator. A terminator only matters when that byte is in the window,
-// so each regex is compiled twice, with newline and with NUL as the
-// terminator, and a search uses a compile whose terminator is absent from both
-// the pattern and the window. A window holding both bytes needs an executor of
-// molt's own, which this build does not have yet.
+// so a search uses a compile whose terminator is a byte absent from both the
+// pattern and the window: newline or NUL (compiled once each), or else the
+// first byte value the window and the pattern lack (compiled when first
+// needed, and kept while it stays absent). Only a window holding every one of
+// the 256 byte values has no such byte; molt's own byte-at-a-time executor
+// searches it, with the carried program and no terminator.
 
 /// One sed regex, compiled for each terminator a search may need.
 pub struct SedRegex {
@@ -16,12 +18,19 @@ pub struct SedRegex {
     nul_free: bool,
     /// How many groups the pattern opens.
     groups: int,
+    pattern: List[byte],
+    extended: bool,
+    icase: bool,
 }
 
-/// The two compiles' scratch, one per SedRegex.
+/// One SedRegex's scratch, and its compile for another terminator.
 pub struct SedWork {
     by_newline: Workspace,
     by_nul: Workspace,
+    other: Regex,
+    other_work: Workspace,
+    /// other's terminator, or -1 before one is needed.
+    other_byte: int,
 }
 
 fn sed_options(extended: bool, icase: bool, terminator: byte) -> Options {
@@ -65,22 +74,136 @@ pub fn sed_compile(pat: List[byte], extended: bool, icase: bool, mut d: Diagnost
         newline_free: !sed_holds(pat, 0, pat.len, 10 as byte),
         nul_free: !sed_holds(pat, 0, pat.len, 0 as byte),
         groups: parsed.group,
+        pattern: copy pat,
+        extended: extended,
+        icase: icase,
     }
 }
 
 /// Fresh scratch for one SedRegex.
 pub fn sed_work(r: SedRegex) -> SedWork {
-    SedWork { by_newline: workspace_new(r.by_newline), by_nul: workspace_new(r.by_nul) }
+    SedWork {
+        by_newline: workspace_new(r.by_newline),
+        by_nul: workspace_new(r.by_nul),
+        other: copy r.by_nul,
+        other_work: workspace_new(r.by_nul),
+        other_byte: -1,
+    }
 }
 
-// 1: search the newline compile, 2: the NUL compile, 0: neither is exact here.
-fn sed_choice(r: SedRegex, bytes: List[byte], lo: int, hi: int) -> int {
+// The first byte value, other than newline and NUL, absent from the window
+// and the pattern; -1 when the window holds every byte value.
+fn sed_absent(r: SedRegex, bytes: List[byte], lo: int, hi: int) -> int {
+    var seen = List[bool]()
+    var b = 0
+    while b < 256 {
+        (mut seen).push(false)
+        b += 1
+    }
+    var i = lo
+    while i < hi {
+        seen[bytes[i] as int] = true
+        i += 1
+    }
+    for x in r.pattern { seen[x as int] = true }
+    b = 1
+    while b < 256 {
+        if b != 10 && !seen[b] { return b }
+        b += 1
+    }
+    -1
+}
+
+// 1: the newline compile, 2: the NUL compile, 3: w.other, 0: none is exact here.
+fn sed_choice(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) -> int {
     if r.newline_free && !sed_holds(bytes, lo, hi, 10 as byte) { return 1 }
     if r.nul_free && !sed_holds(bytes, lo, hi, 0 as byte) { return 2 }
-    0
+    let b = sed_absent(r, bytes, lo, hi)
+    if b < 0 { return 0 }
+    if w.other_byte != b {
+        var d = diagnostics_new()
+        w.other = compile(
+            [copy r.pattern],
+            sed_options(r.extended, r.icase, b as byte),
+            mut d,
+        ) else {
+            return 0
+        }
+        w.other_work = workspace_new(w.other)
+        w.other_byte = b
+    }
+    3
 }
 
-/// A search finds no match, or meets a window it cannot search exactly.
+// The carried engine's byte test with no terminator.
+fn sed_consumes(re: Regex, inst: Inst, b: byte) -> bool {
+    let c = b as int
+    if inst.op == ANY { return true }
+    if inst.op == CLASS { return re.classes[inst.arg * 256 + c] }
+    if inst.op == CHAR {
+        return if re.options.icase then ascii_fold(c) == ascii_fold(inst.arg) else c == inst.arg
+    }
+    false
+}
+
+// molt's own executor: the carried program's state-set search (leftmost
+// origin first, then the longest end), byte by byte, refusing no byte. A
+// backreference needs the carried backtracker, which has a terminator.
+fn sed_pike(
+    re: Regex,
+    mut ws: Workspace,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    from: int,
+    any_match: bool,
+) -> Span ! SearchErrors {
+    if re.backrefs[0] { return unsupported }
+    let start_pc = program_start(re, 0, false)
+    ws.count = 0
+    ws.visits = 0
+    var pos = if from < lo then lo else from
+    var best_lo = -1
+    var best_hi = -1
+    if pos > hi { return none }
+    new_generation(mut ws)
+    while pos <= hi {
+        if best_lo < 0 { byte_closure(re, mut ws, start_pc, pos, bytes, lo, hi, pos, false) }
+        ws.count = ws.next_count
+        var i = 0
+        while i < ws.count {
+            ws.pcs[i] = ws.next_pcs[i]
+            ws.origins[i] = ws.next_origins[i]
+            let origin = ws.origins[i]
+            if re.prog[ws.pcs[i]].op == ACCEPT {
+                if any_match { return Span { lo: origin, hi: pos } }
+                if best_lo < 0 || origin < best_lo || origin == best_lo && pos > best_hi {
+                    best_lo = origin
+                    best_hi = pos
+                }
+            }
+            i += 1
+        }
+        if pos == hi { break }
+        new_generation(mut ws)
+        i = 0
+        while i < ws.count {
+            let inst = copy re.prog[ws.pcs[i]]
+            let origin = ws.origins[i]
+            if (best_lo < 0 || origin <= best_lo) && sed_consumes(re, inst, bytes[pos]) {
+                byte_closure(re, mut ws, inst.x, origin, bytes, lo, hi, pos + 1, false)
+            }
+            i += 1
+        }
+        if best_lo >= 0 && ws.next_count == 0 { break }
+        pos += 1
+    }
+    if best_lo < 0 { return none }
+    Span { lo: best_lo, hi: best_hi }
+}
+
+/// A search finds no match, or meets a window it cannot search exactly: one
+/// holding every byte value, under a pattern with a backreference.
 pub error SearchErrors = {none, unsupported}
 
 /// The leftmost-longest match starting at or after `from`, possibly empty.
@@ -93,8 +216,7 @@ pub fn sed_search(
     hi: int,
     from: int,
 ) -> Span ! SearchErrors {
-    let choice = sed_choice(r, bytes, lo, hi)
-    if choice == 0 { return unsupported }
+    let choice = sed_choice(r, mut w, bytes, lo, hi)
     if choice == 1 {
         return find_span(
             r.by_newline,
@@ -110,15 +232,41 @@ pub fn sed_search(
             return none
         }
     }
-    find_span(r.by_nul, mut w.by_nul, bytes, lo, hi, from, false, false, false) else { return none }
+    if choice == 2 {
+        return find_span(r.by_nul, mut w.by_nul, bytes, lo, hi, from, false, false, false) else {
+            return none
+        }
+    }
+    if choice == 3 {
+        return find_span(w.other, mut w.other_work, bytes, lo, hi, from, false, false, false) else {
+            return none
+        }
+    }
+    if r.nul_free { return sed_pike(r.by_nul, mut w.by_nul, bytes, lo, hi, from, false)? }
+    if r.newline_free {
+        return sed_pike(r.by_newline, mut w.by_newline, bytes, lo, hi, from, false)?
+    }
+    unsupported
 }
 
 /// Whether the regex matches anywhere in the window.
 pub fn sed_matches(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) -> bool ! {
     unsupported,
 } {
-    let choice = sed_choice(r, bytes, lo, hi)
-    if choice == 0 { return unsupported }
+    let choice = sed_choice(r, mut w, bytes, lo, hi)
     if choice == 1 { return line_matches(r.by_newline, mut w.by_newline, bytes, lo, hi) }
-    line_matches(r.by_nul, mut w.by_nul, bytes, lo, hi)
+    if choice == 2 { return line_matches(r.by_nul, mut w.by_nul, bytes, lo, hi) }
+    if choice == 3 { return line_matches(w.other, mut w.other_work, bytes, lo, hi) }
+    let found = if r.nul_free {
+        sed_pike(r.by_nul, mut w.by_nul, bytes, lo, hi, lo, true)
+    } else if r.newline_free {
+        sed_pike(r.by_newline, mut w.by_newline, bytes, lo, hi, lo, true)
+    } else {
+        return unsupported
+    }
+    found else |e| match e {
+        none => { return false },
+        unsupported => { return unsupported },
+    }
+    true
 }
