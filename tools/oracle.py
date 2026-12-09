@@ -8,7 +8,8 @@ Shape of wolffe-lang/scent bc3be25a tools/oracle.py; own code.
 Each case in tests/cases/*.jsonl (one JSON object a line) names `argv` (after argv[0]),
 and may give `stdin` and `files` ({"text": …} or {"base64": …}, optional "mode"; or
 {"kind": "dir"} or {"kind": "symlink", "target": …}), `env`, and `tree: true` to compare
-the directory after the run. Both programs run as `sed` (GNU sed names itself by argv[0])
+the directory after the run. Both programs run as `sed` (GNU sed names itself by argv[0]),
+or as the case's `argv0` when it gives one,
 in fresh, identical directories with LC_ALL=C, a scratch HOME, SHELL=/bin/sh and TERM=dumb.
 stdout, stderr, the status and, for `tree` cases, every entry's type, mode, target and
 bytes are compared. One normalisation: in a stderr line naming an -i temporary file, the
@@ -83,7 +84,7 @@ def run(binary, case, work):
     env = {'PATH': os.defpath, 'HOME': str(work.parent), 'LC_ALL': 'C', 'SHELL': '/bin/sh', 'TERM': 'dumb'}
     env.update(case.get('env', {}))
     try:
-        r = subprocess.run(['sed'] + case['argv'], executable=str(binary), cwd=work, env=env,
+        r = subprocess.run([case.get('argv0', 'sed')] + case['argv'], executable=str(binary), cwd=work, env=env,
                            input=data(case.get('stdin', {})), capture_output=True, timeout=case.get('timeout', 10))
         stderr = '\n'.join(TEMP.sub(r'\1XXXXXX\2', line) if ('temporary file' in line or "couldn't write" in line)
                            else line for line in r.stderr.decode('latin-1').split('\n'))
