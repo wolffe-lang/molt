@@ -16,6 +16,7 @@ python3 -I ci/apt-retry-test.py
 python3 -I ci/oracle-image-test.py
 python3 -I ci/oracle-pin-test.py
 python3 -I ci/oracle-harness-test.py
+python3 -I tools/m1-cases
 python3 -I tools/check-public-text --self-test
 python3 -I tools/check-public-text
 python3 -I tools/check-vendor --upstream
