@@ -1,0 +1,29 @@
+# molt's behavioural pin: GNU sed 4.10, built from its release tarball by
+# configure and make only, in the pinned Ubuntu 24.04 image (ci/oracle.Containerfile,
+# a dated package snapshot). Nobody reads GNU sed's source; the tree is built by
+# tools only, and its manual and --help are the only texts taken from it.
+#
+# The tarball's digest is GNU's published one (the 4.10 announcement), read again
+# from two mirrors on 2026-12-09; its signature is checked at the signer's
+# fingerprint with whatever keyring GNU serves, whose own digest is recorded as
+# observed and compared with nothing (GNU replaces that file). ftp.gnu.org did not
+# answer on 2026-12-09, so a GNU mirror is tried after it; the digest decides
+# either way.
+#
+# binary_sha256 is empty until the first build in the pinned image measures it.
+# While it is empty the harness compares no case.
+[oracle]
+version = "4.10"
+version_line = "sed (GNU sed) 4.10"
+urls = ["https://ftp.gnu.org/gnu/sed/sed-4.10.tar.xz", "https://mirrors.kernel.org/gnu/sed/sed-4.10.tar.xz"]
+sha256 = "b8e72182b2ec96a3574e2998c47b7aaa64cc20ce000d8e9ac313cc07cecf28c7"
+sig_urls = ["https://ftp.gnu.org/gnu/sed/sed-4.10.tar.xz.sig", "https://mirrors.kernel.org/gnu/sed/sed-4.10.tar.xz.sig"]
+keyring_urls = ["https://ftp.gnu.org/gnu/gnu-keyring.gpg", "https://mirrors.kernel.org/gnu/gnu-keyring.gpg"]
+signing_fingerprint = "155D3FC500C834486D1EEA677FD9FCCB000BEEEE"
+configure_args = []
+image = "docker.io/library/ubuntu:24.04@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55"
+glibc_line = "ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39"
+binary_sha256 = ""
+
+[oracle.env]
+LC_ALL = "C"

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Adapted from wolffe-lang/scent bc3be25a tools/in-container; own code.
+# in-container — run a command in the pinned oracle image, as the calling user.
+#
+#   tools/in-container COMMAND [ARG...]
+#
+# The image is localhost/molt-oracle (ci/oracle.Containerfile; ci/oracle-image
+# restores or builds it in CI). The container runs as the caller's uid and gid,
+# so files it writes under the checkout stay the caller's, and GNU's configure
+# runs as CI runs it, never as root: podman maps the user with keep-id, docker
+# takes it as given. HOME is /tmp inside. $MOLT_ENGINE picks the engine
+# (default podman), $MOLT_CONTAINER_ARGS adds run arguments.
+set -eu
+MOLT_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+engine=${MOLT_ENGINE:-podman}
+image=${MOLT_IMAGE:-localhost/molt-oracle}
+"$engine" image inspect "$image" >/dev/null 2>&1 || "$engine" build --build-arg "BUILD_CPUS=${MOLT_CPUS:-0}" -t "$image" -f "$MOLT_ROOT/ci/oracle.Containerfile" "$MOLT_ROOT/ci"
+# target/ is made here, by the calling user, before the engine runs.
+mkdir -p "$MOLT_ROOT/target"
+user="--user $(id -u):$(id -g)"
+case "$(basename "$engine")" in podman*) user="--userns=keep-id $user" ;; esac
+# shellcheck disable=SC2086
+exec "$engine" run --rm ${MOLT_CONTAINER_ARGS:-} $user -e HOME=/tmp -e MOLT_IN_CONTAINER=1 -e GITHUB_SHA -e GITHUB_ACTIONS -e LC_ALL=C -v "$MOLT_ROOT:/work/molt:Z" -w /work/molt "$image" "$@"
