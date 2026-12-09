@@ -1,0 +1,9 @@
+{"name":"quit-eq","argv":["="],"stdin":{"text":"a\nb\n"},"section":"quit"}
+{"name":"quit-eq-quiet","argv":["-n","$="],"stdin":{"text":"a\nb\n"},"section":"quit"}
+{"name":"quit-q-status","argv":["q5"],"stdin":{"text":"a\nb\n"},"section":"quit"}
+{"name":"quit-q-quiet","argv":["-n","2q"],"stdin":{"text":"a\nb\nc\n"},"section":"quit"}
+{"name":"quit-q-append","argv":["-e","1a X","-e","1q"],"stdin":{"text":"a\nb\n"},"section":"quit"}
+{"name":"quit-s-files-eq-s","argv":["-s","-n","$=","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\nb\n"},"f2":{"text":"c\nd\n"}},"section":"quit"}
+{"name":"quit-q-truncates","argv":["-i","1q","f"],"stdin":{"text":""},"files":{"f":{"text":"1\n2\n3\n"}},"section":"quit"}
+{"name":"quit-q-exit","argv":["-i","1q7","f"],"stdin":{"text":""},"files":{"f":{"text":"1\n2\n"}},"section":"quit"}
+{"name":"quit-eq-numbers","argv":["-i","=","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\nb\n"},"f2":{"text":"c\n"}},"section":"quit"}
