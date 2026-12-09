@@ -8,9 +8,11 @@ Shape of wolffe-lang/scent bc3be25a tools/oracle.py; own code.
 Each case in tests/cases/*.jsonl (one JSON object a line) names `argv` (after argv[0]),
 and may give `stdin` and `files` ({"text": …} or {"base64": …}, optional "mode"; or
 {"kind": "dir"}, {"kind": "symlink", "target": …} or {"kind": "hardlink", "target": an
-earlier file}), `env`, and `tree: true` to compare the directory after the run. Both programs run as `sed` (GNU sed names itself by argv[0]),
-or as the case's `argv0` when it gives one,
-in fresh, identical directories with LC_ALL=C, a scratch HOME, SHELL=/bin/sh and TERM=dumb.
+earlier file}), `env`, `fsize` (a file-size limit in bytes, with SIGXFSZ ignored, so a
+write past it fails), and `tree: true` to compare the directory after the run. Both
+programs run as `sed` (GNU sed names itself by argv[0]), or as the case's `argv0` when it
+gives one, in fresh, identical directories with LC_ALL=C, a scratch HOME, SHELL=/bin/sh
+and TERM=dumb.
 stdout, stderr, the status and, for `tree` cases, every entry's type, mode, target,
 bytes, link count and inode identity are compared: `was P,Q` when the entry is the inode
 the paths P and Q named before the run, `new` otherwise (an -i edit renames a new file
@@ -25,7 +27,8 @@ against .oracle/sed, and refuses to compare any case while molt-oracle.toml's
 binary_sha256 is empty or .oracle/sed is not that binary. --field compares with a local
 GNU sed (`gsed`, or $MOLT_FIELD_SED) and never gates.
 """
-import argparse, base64, fnmatch, hashlib, json, os, pathlib, re, shutil, stat, subprocess, sys, tomllib
+import argparse, base64, fnmatch, hashlib, json, os, pathlib, re, resource, shutil, signal, stat, subprocess, sys
+import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEMP = re.compile(r'(/sed)[A-Za-z0-9]{6}(:)')
@@ -95,6 +98,14 @@ def unlock(work):
         path.chmod(0o755)
 
 
+def limit(fsize):
+    """The child's file-size limit, with SIGXFSZ ignored so the write fails with EFBIG."""
+    def apply():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (fsize, fsize))
+    return apply
+
+
 def run(binary, case, work):
     prepare(work, case)
     before = inodes(work)
@@ -102,7 +113,8 @@ def run(binary, case, work):
     env.update(case.get('env', {}))
     try:
         r = subprocess.run([case.get('argv0', 'sed')] + case['argv'], executable=str(binary), cwd=work, env=env,
-                           input=data(case.get('stdin', {})), capture_output=True, timeout=case.get('timeout', 10))
+                           input=data(case.get('stdin', {})), capture_output=True, timeout=case.get('timeout', 10),
+                           preexec_fn=limit(case['fsize']) if 'fsize' in case else None)
         stderr = '\n'.join(TEMP.sub(r'\1XXXXXX\2', line) if ('temporary file' in line or "couldn't write" in line)
                            else line for line in r.stderr.decode('latin-1').split('\n'))
         outcome = [r.stdout.hex(), stderr, r.returncode]
