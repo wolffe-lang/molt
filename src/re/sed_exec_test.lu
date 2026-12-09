@@ -1,0 +1,84 @@
+// molt's own tests of its search, beside the carried engine's tests.
+
+fn sed_bytes(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() { (mut out).push(b) }
+    out
+}
+
+fn sed_every_byte() -> List[byte] {
+    var bytes = List[byte]()
+    var b = 0
+    while b < 256 {
+        (mut bytes).push(b as byte)
+        b += 1
+    }
+    bytes
+}
+
+fn test_every_byte_window_uses_own_executor() {
+    let bytes = sed_every_byte()
+    var d = diagnostics_new()
+    let r = sed_compile(sed_bytes("a.c"), false, false, mut d) else {
+        assert(false, "a.c compiles")
+        return
+    }
+    var w = sed_work(r)
+    let found = sed_search(r, mut w, bytes, 0, bytes.len, 0) else {
+        assert(false, "a.c is found")
+        return
+    }
+    assert(found.lo == 97 && found.hi == 100, "a.c spans the window's a, b and c")
+    assert(sed_matches(r, mut w, bytes, 0, bytes.len) else false, "a.c matches the window")
+    let all = sed_compile(sed_bytes(".*"), false, false, mut d) else {
+        assert(false, ".* compiles")
+        return
+    }
+    var aw = sed_work(all)
+    let whole = sed_search(all, mut aw, bytes, 0, bytes.len, 0) else {
+        assert(false, ".* is found")
+        return
+    }
+    assert(whole.lo == 0 && whole.hi == 256, ".* takes the whole window, newline and NUL included")
+}
+
+fn test_backreference_in_every_byte_window_is_refused() {
+    let bytes = sed_every_byte()
+    var d = diagnostics_new()
+    let r = sed_compile(sed_bytes("\\(a\\)\\1"), false, false, mut d) else {
+        assert(false, "the backreference compiles")
+        return
+    }
+    var w = sed_work(r)
+    let span = sed_search(r, mut w, bytes, 0, bytes.len, 0) else |e| match e {
+        none => {
+            assert(false, "refused, not none")
+            return
+        },
+        unsupported => { Span { lo: -2, hi: -2 } },
+    }
+    assert(span.lo == -2, "a backreference over every byte value is refused by name")
+}
+
+fn test_absent_byte_terminator() {
+    // Newline and NUL are both present and byte 1 is absent: the third compile is exact.
+    var text = sed_bytes("x\ny_x\ny")
+    text[3] = 0 as byte
+    var d = diagnostics_new()
+    let r = sed_compile(sed_bytes("x.y"), false, false, mut d) else {
+        assert(false, "x.y compiles")
+        return
+    }
+    var w = sed_work(r)
+    let first = sed_search(r, mut w, text, 0, text.len, 0) else {
+        assert(false, "x.y is found")
+        return
+    }
+    assert(first.lo == 0 && first.hi == 3, "x.y crosses the newline")
+    assert(w.other_byte == 1, "the terminator is the first byte value both lack")
+    let second = sed_search(r, mut w, text, 0, text.len, 1) else {
+        assert(false, "x.y is found again")
+        return
+    }
+    assert(second.lo == 4 && second.hi == 7, "the search resumes past the first match")
+}
