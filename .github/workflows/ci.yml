@@ -92,6 +92,7 @@ jobs:
         run: python3 -I ci/fetch-retry-test.py
       - run: python3 -I ci/apt-retry-test.py
       - run: python3 -I ci/oracle-image-test.py
+      - run: python3 -I ci/oracle-pin-test.py
       - run: python3 -I tools/check-public-text --self-test
   linux:
     needs: plan
@@ -144,6 +145,10 @@ jobs:
       - name: GNU oracle, release
         if: ${{ !cancelled() }}
         run: tools/in-container tools/oracle --bin target/release/molt
+      # After both comparisons, whatever came before: no run compares against another binary.
+      - name: The staged oracle is the pinned binary
+        if: ${{ !cancelled() }}
+        run: tools/in-container python3 -I tools/fetch-oracle.py --verify
       - name: Retain the oracle's identity, byte diffs and unit rows
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
