@@ -1,0 +1,2 @@
+{"name":"list-l-later","argv":["-n","l"],"stdin":{"base64":"YQliAQo="},"section":"list"}
+{"name":"list-l-flag","argv":["-l","5","-n","l"],"stdin":{"text":"abcdefghij\n"},"section":"list"}
