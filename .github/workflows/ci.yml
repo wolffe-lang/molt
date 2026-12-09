@@ -93,6 +93,7 @@ jobs:
       - run: python3 -I ci/oracle-inputs-test.py
       - run: python3 -I ci/oracle-image-test.py
       - run: python3 -I ci/oracle-pin-test.py
+      - run: python3 -I ci/oracle-harness-test.py
       - run: python3 -I tools/check-public-text --self-test
   linux:
     needs: plan
