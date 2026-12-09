@@ -1,0 +1,5 @@
+{"name":"translate-y","argv":["y/abc/xyz/"],"stdin":{"text":"aabbcc\n"},"section":"translate"}
+{"name":"translate-y-unequal","argv":["y/ab/x/"],"stdin":{"text":"a\n"},"section":"translate"}
+{"name":"translate-y-escape","argv":["y/a\\/b/x|y/"],"stdin":{"text":"a/b\n"},"section":"translate"}
+{"name":"translate-y-backslash","argv":["y/\\\\/x/"],"stdin":{"text":"a\\b\n"},"section":"translate"}
+{"name":"translate-y-newline","argv":["N;y/\\n/,/"],"stdin":{"text":"a\nb\n"},"section":"translate"}
