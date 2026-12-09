@@ -5,21 +5,32 @@
 // runs of the pinned build. Design references only: toybox's sed (0BSD),
 // uutils/sed (MIT) and FreeBSD's sed (BSD-2). No GNU, gnulib, glibc or
 // busybox source is read.
+use std.env
 use cli
+
+fn error_bytes(name: str, middle: str, text: List[byte]) {
+    var line = List[byte]()
+    for b in "{name}: {middle}".bytes() { (mut line).push(b) }
+    for b in text { (mut line).push(b) }
+    (mut line).push(10 as byte)
+    fs_write_chunk(2, line) else |_| {}
+}
 
 fn main() -> int {
     let name = env_arg0()
-    let args = env_args_bytes()
-    let action = cli.action(args)
-    if action == "version" {
+    let argv = env_args_bytes()
+    let args = if argv.len > 0 then argv[1..argv.len] else List[List[byte]]()
+    let o = cli.parse(args, env.has("POSIXLY_CORRECT"))
+    if o.action == "version" {
         for line in cli.version_lines() { print(line) }
         return 0
     }
-    if action == "help" {
+    if o.action == "help" {
         for line in cli.usage_lines(name) { print(line) }
         return 0
     }
-    if action == "usage" {
+    if o.action == "bad" { error_bytes(name, "", o.problem) }
+    if o.action == "bad" || o.action == "usage" {
         for line in cli.usage_lines(name) { eprint(line) }
         return 1
     }

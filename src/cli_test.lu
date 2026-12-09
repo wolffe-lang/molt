@@ -2,12 +2,75 @@
 
 use cli
 
+fn args(xs: List[str]) -> List[List[byte]] {
+    var out = List[List[byte]]()
+    for x in xs {
+        var b = List[byte]()
+        for c in x.bytes() { (mut b).push(c) }
+        (mut out).push(b)
+    }
+    out
+}
+
+fn same(b: List[byte], s: str) -> bool {
+    if b.len != s.len { return false }
+    var i = 0
+    for c in s.bytes() {
+        if b[i] != c { return false }
+        i += 1
+    }
+    true
+}
+
 fn main() {
-    assert(cli.action(["sed".bytes()]) == "usage")
-    assert(cli.action(["sed".bytes(), "--help".bytes()]) == "help")
-    assert(cli.action(["sed".bytes(), "--version".bytes()]) == "version")
-    assert(cli.action(["sed".bytes(), "p".bytes()]) == "not-yet")
-    assert(cli.action(["sed".bytes(), "--version".bytes(), "x".bytes()]) == "not-yet")
+    let plain = cli.parse(args(["-n", "p", "f"]), false)
+    assert(
+        plain.action == "run" && plain.quiet && plain.expressions.len == 1 && plain.files.len == 1,
+    )
+    assert(same(plain.expressions[0], "p") && same(plain.files[0], "f"))
+    let joined = cli.parse(args(["-ne", "p", "-e", "s/a/b/", "f", "g"]), false)
+    assert(joined.quiet && joined.expressions.len == 2 && joined.files.len == 2)
+    assert(same(cli.parse(args(["-es/a/b/"]), false).expressions[0], "s/a/b/"))
+    assert(cli.parse(args([]), false).action == "usage")
+    assert(cli.parse(args(["-n"]), false).action == "usage")
+    assert(cli.parse(args(["--help", "-k"]), false).action == "help")
+    assert(cli.parse(args(["--vers"]), false).action == "version")
+    let k = cli.parse(args(["-k", "p"]), false)
+    assert(k.action == "bad" && same(k.problem, "invalid option -- 'k'"))
+    let suffix = cli.parse(args(["-i.bak", "p", "f"]), false)
+    assert(suffix.in_place && suffix.separate && same(suffix.suffix, ".bak"))
+    let ie = cli.parse(args(["-ie", "p", "f"]), false)
+    assert(same(ie.suffix, "e") && same(ie.expressions[0], "p"))
+    let separate_script = cli.parse(args(["-i", ".bak", "f"]), false)
+    assert(separate_script.suffix.len == 0 && same(separate_script.expressions[0], ".bak"))
+    let combined = cli.parse(args(["-Ei", "p", "f"]), false)
+    assert(combined.extended && combined.in_place && combined.suffix.len == 0)
+    let permuted = cli.parse(args(["p", "f", "-n"]), false)
+    assert(permuted.quiet && permuted.files.len == 1)
+    let posix = cli.parse(args(["p", "-n"]), true)
+    assert(!posix.quiet && same(posix.files[0], "-n"))
+    let ended = cli.parse(args(["--", "-n"]), false)
+    assert(!ended.quiet && same(ended.expressions[0], "-n"))
+    let long = cli.parse(args(["--qui", "--expression=p", "--in-place=.b", "--regexp", "f"]), false)
+    assert(long.quiet && long.extended && same(long.expressions[0], "p") && same(long.suffix, ".b"))
+    let spaced = cli.parse(args(["--expression", "p", "f"]), false)
+    assert(same(spaced.expressions[0], "p") && spaced.files.len == 1)
+    let ambiguous = cli.parse(args(["--s", "p"]), false)
+    assert(
+        same(
+            ambiguous.problem,
+            "option '--s' is ambiguous; possibilities: '--silent' '--sandbox' '--separate'",
+        ),
+    )
+    assert(same(cli.parse(args(["--posix", "p"]), false).problem, "unrecognized option '--posix'"))
+    assert(same(cli.parse(args(["--nope", "p"]), false).problem, "unrecognized option '--nope'"))
+    assert(same(cli.parse(args(["-e"]), false).problem, "option requires an argument -- 'e'"))
+    assert(
+        same(
+            cli.parse(args(["--quiet=1", "p"]), false).problem,
+            "option '--quiet' doesn't allow an argument",
+        ),
+    )
     let usage = cli.usage_lines("sed")
     assert(usage[0] == "Usage: sed [OPTION]... {{script-only-if-no-other-script}} [input-file]...")
     assert(cli.version_lines()[0] == "molt 0.1.0")

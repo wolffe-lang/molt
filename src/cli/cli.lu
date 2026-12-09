@@ -1,7 +1,27 @@
-//! The command line of this first build. molt reads its arguments as bytes
-//! and names itself by argv[0] as given, as GNU sed does; its usage text is
-//! its own and lists only what it supports. The usage line has GNU sed's
-//! shape (GNU sed 4.10's --help, measured).
+//! The command line: GNU sed 4.10's options as its getopt_long reads them, for
+//! the options this build has. Options and operands mix unless POSIXLY_CORRECT
+//! is set; short options cluster (`-ne p`, `-i.bak`); a long option may be any
+//! unambiguous prefix of its name; `--` ends the options. Options GNU has and
+//! this build does not are refused in the shape of an unknown option. Arguments
+//! are bytes, and messages name the program by argv[0] as given. The usage text
+//! is molt's own and lists only what molt supports; its first line has GNU
+//! sed's shape (GNU sed 4.10's --help, measured).
+
+/// What the command line asks for.
+pub struct Options {
+    /// "run", "help", "version", "usage" (no script) or "bad" (an option error).
+    action: str,
+    /// For "bad": getopt's line, after the program name and ": ".
+    problem: List[byte],
+    quiet: bool,
+    extended: bool,
+    separate: bool,
+    in_place: bool,
+    suffix: List[byte],
+    /// The script, in pieces: each -e in order, or the first operand alone.
+    expressions: List[List[byte]],
+    files: List[List[byte]],
+}
 
 /// The version text: molt's own, not GNU sed's.
 pub fn version_lines() -> List[str] {
@@ -13,20 +33,232 @@ pub fn usage_lines(name: str) -> List[str] {
     [
         "Usage: {name} [OPTION]... {{script-only-if-no-other-script}} [input-file]...",
         "",
+        "  -n, --quiet, --silent",
+        "                 suppress automatic printing of pattern space",
+        "  -e script, --expression=script",
+        "                 add the script to the commands to be executed",
+        "  -i[SUFFIX], --in-place[=SUFFIX]",
+        "                 edit files in place (makes backup if SUFFIX supplied)",
+        "  -E, -r, --regexp-extended",
+        "                 use extended regular expressions in the script",
+        "  -s, --separate",
+        "                 consider files as separate rather than as a single",
+        "                 continuous long stream",
         "      --help     display this help and exit",
         "      --version  output version information and exit",
         "",
-        "This build of molt implements no sed command yet.",
+        "This build of molt runs the s, p and d commands.",
         "molt home page: <https://github.com/wolffe-lang/molt>.",
     ]
 }
 
-/// What to do with argv (argv[0] first): "usage" when there is no argument,
-/// "help" or "version" for those options alone, "not-yet" otherwise.
-pub fn action(args: List[List[byte]]) -> str {
-    if args.len <= 1 { return "usage" }
-    let first = str_from_utf8(args[1]) else ""
-    if args.len == 2 && first == "--help" { return "help" }
-    if args.len == 2 && first == "--version" { return "version" }
-    "not-yet"
+// GNU sed's long options, in the order its ambiguity message lists them.
+// A character as the byte it is (ASCII here).
+fn ch(c: char) -> byte {
+    c as int as byte
+}
+
+fn long_names() -> List[str] {
+    "quiet silent debug expression file follow-symlinks in-place line-length null-data zero-terminated posix regexp-extended sandbox separate unbuffered binary help version".
+        split(" ")
+}
+
+// 0: no argument, 1: required, 2: optional (only after `=`).
+fn long_argument(name: str) -> int {
+    match name {
+        "expression" | "file" | "line-length" => 1,
+        "in-place" => 2,
+        _ => 0,
+    }
+}
+
+// The short key of a long option molt has; 0 for one it does not have yet.
+fn long_key(name: str) -> byte {
+    match name {
+        "quiet" | "silent" => ch('n'),
+        "expression" => ch('e'),
+        "in-place" => ch('i'),
+        "regexp-extended" => ch('E'),
+        "separate" => ch('s'),
+        "help" => ch('h'),
+        "version" => ch('V'),
+        _ => 0 as byte,
+    }
+}
+
+// A string's bytes as a list of this function's own.
+fn own(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() { (mut out).push(b) }
+    out
+}
+
+fn append(mut out: List[byte], b: List[byte]) {
+    for x in b { (mut out).push(x) }
+}
+
+fn quoted(prefix: str, b: List[byte], suffix: str) -> List[byte] {
+    var out = List[byte]()
+    append(mut out, prefix.bytes())
+    append(mut out, b)
+    append(mut out, suffix.bytes())
+    out
+}
+
+fn bad(mut o: Options, line: List[byte]) {
+    o.action = "bad"
+    o.problem = copy line
+}
+
+// Apply one option, by its short key, with its argument if it takes one.
+fn apply(mut o: Options, key: byte, value: List[byte]) {
+    if key == ch('n') { o.quiet = true }
+    if key == ch('E') || key == ch('r') { o.extended = true }
+    if key == ch('s') { o.separate = true }
+    if key == ch('e') { (mut o.expressions).push(copy value) }
+    if key == ch('i') {
+        o.in_place = true
+        o.separate = true
+        o.suffix = copy value
+    }
+    if key == ch('h') { o.action = "help" }
+    if key == ch('V') { o.action = "version" }
+}
+
+fn starts_with(b: List[byte], prefix: List[byte]) -> bool {
+    if prefix.len > b.len { return false }
+    var i = 0
+    while i < prefix.len {
+        if b[i] != prefix[i] { return false }
+        i += 1
+    }
+    true
+}
+
+// A long option `--NAME[=VALUE]` at args[at]; answers the next index.
+fn long_option(mut o: Options, args: List[List[byte]], at: int) -> int {
+    let arg = copy args[at]
+    var end = 2
+    while end < arg.len && arg[end] != ch('=') { end += 1 }
+    let typed = arg[2..end]
+    let has_value = end < arg.len
+    var found = List[str]()
+    for name in long_names() {
+        if typed.len == name.len && starts_with(name.bytes(), typed) {
+            found = [name]
+            break
+        }
+        if starts_with(name.bytes(), typed) { (mut found).push(name) }
+    }
+    if found.len == 0 || found.len == 1 && long_key(found[0]) == 0 as byte {
+        bad(mut o, quoted("unrecognized option '", arg[0..end], "'"))
+        return at + 1
+    }
+    if found.len > 1 {
+        var line = quoted("option '", arg[0..end], "' is ambiguous; possibilities:")
+        for name in found { append(mut line, " '--{name}'".bytes()) }
+        bad(mut o, line)
+        return at + 1
+    }
+    let name = found[0]
+    let kind = long_argument(name)
+    if kind == 0 && has_value {
+        bad(mut o, own("option '--{name}' doesn't allow an argument"))
+        return at + 1
+    }
+    if kind == 1 && !has_value {
+        if at + 1 >= args.len {
+            bad(mut o, own("option '--{name}' requires an argument"))
+            return at + 1
+        }
+        apply(mut o, long_key(name), copy args[at + 1])
+        return at + 2
+    }
+    let value = if has_value then arg[end + 1..arg.len] else List[byte]()
+    apply(mut o, long_key(name), value)
+    at + 1
+}
+
+// A cluster of short options at args[at]; answers the next index.
+fn short_options(mut o: Options, args: List[List[byte]], at: int) -> int {
+    let arg = copy args[at]
+    var j = 1
+    while j < arg.len {
+        let c = arg[j]
+        let known = c == ch('n') ||
+            c == ch('r') ||
+            c == ch('E') ||
+            c == ch('s') ||
+            c == ch('e') ||
+            c == ch('i')
+        if !known {
+            bad(mut o, quoted("invalid option -- '", [c], "'"))
+            return at + 1
+        }
+        if c != ch('e') && c != ch('i') {
+            apply(mut o, c, List[byte]())
+            j += 1
+            continue
+        }
+        if j + 1 < arg.len || c == ch('i') {
+            apply(mut o, c, arg[j + 1..arg.len])
+            return at + 1
+        }
+        if at + 1 >= args.len {
+            bad(mut o, quoted("option requires an argument -- '", [c], "'"))
+            return at + 1
+        }
+        apply(mut o, c, copy args[at + 1])
+        return at + 2
+    }
+    at + 1
+}
+
+/// Read argv after argv[0]. `posixly` (POSIXLY_CORRECT set) ends the options
+/// at the first operand, as getopt does then.
+pub fn parse(args: List[List[byte]], posixly: bool) -> Options {
+    var o = Options {
+        action: "run",
+        problem: List[byte](),
+        quiet: false,
+        extended: false,
+        separate: false,
+        in_place: false,
+        suffix: List[byte](),
+        expressions: List[List[byte]](),
+        files: List[List[byte]](),
+    }
+    var operands = List[List[byte]]()
+    var options_end = false
+    var at = 0
+    while at < args.len {
+        let arg = copy args[at]
+        if options_end || arg.len < 2 || arg[0] != ch('-') {
+            (mut operands).push(copy arg)
+            if posixly { options_end = true }
+            at += 1
+        } else if arg.len == 2 && arg[1] == ch('-') {
+            options_end = true
+            at += 1
+        } else if arg[1] == ch('-') {
+            at = long_option(mut o, args, at)
+        } else {
+            at = short_options(mut o, args, at)
+        }
+        if o.action != "run" { return o }
+    }
+    var next = 0
+    if o.expressions.len == 0 {
+        if operands.len == 0 {
+            o.action = "usage"
+            return o
+        }
+        (mut o.expressions).push(copy operands[0])
+        next = 1
+    }
+    while next < operands.len {
+        (mut o.files).push(copy operands[next])
+        next += 1
+    }
+    o
 }
