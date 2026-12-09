@@ -185,6 +185,12 @@ pub fn next_file(mut r: Reader) -> bool {
     open_next(mut r)
 }
 
+/// The message for the one window molt cannot search: a pattern space holding
+/// every byte value, under a regex with a backreference (status 4).
+pub fn unsupported_message(program: str) -> str {
+    "{program}: a pattern space holding every byte value, under a regex with a backreference, is not supported yet"
+}
+
 /// The state of one run: compiled regexes, range state, outputs.
 pub struct Run {
     prog: script.Program,
@@ -213,9 +219,7 @@ fn regex_matches(mut st: Run, index: int, ps: List[byte]) -> bool ! {fatal} {
     let k = regex_for(mut st, index)
     if k < 0 { return false }
     re.sed_matches(st.regexes[k], mut st.work[k], ps, 0, ps.len) else |_| {
-        eprint(
-            "{st.program}: a pattern space holding every byte value, under a regex with a backreference, is not supported yet",
-        )
+        eprint(unsupported_message(st.program))
         st.status = 4
         return fatal
     }
@@ -284,9 +288,7 @@ fn substitute(mut st: Run, s: script.Subst, mut ps: List[byte]) -> bool ! {fatal
         ) else |e| match e {
             none => { break },
             unsupported => {
-                eprint(
-                    "{st.program}: a pattern space holding every byte value, under a regex with a backreference, is not supported yet",
-                )
+                eprint(unsupported_message(st.program))
                 st.status = 4
                 return fatal
             },

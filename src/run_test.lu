@@ -1,0 +1,10 @@
+//! member: false
+
+use run
+
+fn main() {
+    assert(
+        run.unsupported_message("sed") ==
+            "sed: a pattern space holding every byte value, under a regex with a backreference, is not supported yet",
+    )
+}
