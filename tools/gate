@@ -1,0 +1,27 @@
+#!/bin/bash
+# The whole local gate, in the pinned container (shape of wolffe-lang/scent
+# bc3be25a tools/gate). Every leaf runs; the first red stops it.
+set -euo pipefail
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+cd "$root"
+export MOLT_ROOT=$root
+if [ "${MOLT_IN_CONTAINER:-}" != 1 ]; then
+    echo "STOP: run tools/gate inside the pinned container (tools/in-container tools/gate)" >&2
+    exit 2
+fi
+ulimit -c 0
+python3 -I ci/tiers-test.py
+python3 -I ci/fetch-retry-test.py
+python3 -I ci/apt-retry-test.py
+python3 -I ci/oracle-image-test.py
+python3 -I tools/check-public-text --self-test
+python3 -I tools/check-public-text
+python3 -I tools/check-vendor --upstream
+tools/fetch-toolchain
+tools/fetch-oracle
+tools/check-fmt
+tools/build --all
+tools/check-test
+tools/oracle --bin target/native/molt
+tools/oracle --bin target/release/molt
+printf 'PASS whole joined gate; SKIP=0\n'
