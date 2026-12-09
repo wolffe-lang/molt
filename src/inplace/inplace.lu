@@ -1,0 +1,133 @@
+//! -i: each file edited through a temporary file beside it, renamed over it at
+//! the end (a new inode; a symbolic link operand becomes a regular file; other
+//! hard links keep the old bytes). The temporary file is DIR/sed and six random
+//! characters, created new with mode 0600, given the original's owner where
+//! that is allowed and its mode before the first write. With a suffix, the
+//! original is renamed to its backup first (`*` in the suffix stands for the
+//! file's name). On any failure the temporary file is removed and the original
+//! is left as it was. Measured with black-box runs of GNU sed 4.10.
+
+use run
+
+fn alphabet() -> str {
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+}
+
+// The directory part of a path ("." for none), and its last part.
+fn dir_of(path: str) -> str {
+    let at = path.rfind("/") else -1
+    if at < 0 { return "." }
+    path[0..at]
+}
+
+fn base_of(path: str) -> str {
+    let at = path.rfind("/") else -1
+    if at < 0 { return path }
+    path[at + 1..path.len]
+}
+
+fn temporary_name(dir: str) -> str {
+    var name = "{dir}/sed"
+    for n in os_random(6) {
+        let k = n % 62
+        name += alphabet()[k..k + 1]
+    }
+    name
+}
+
+/// The backup name for `path` under `suffix`: the suffix appended, or, when it
+/// holds `*`, the suffix with each `*` the file's name, in the file's directory.
+pub fn backup_name(path: str, suffix: str) -> str {
+    if !suffix.contains("*") { return path + suffix }
+    let name = suffix.replace("*", base_of(path))
+    let dir = dir_of(path)
+    if dir == "." then name else "{dir}/{name}"
+}
+
+fn reason() -> str {
+    os_error_text(os_error())
+}
+
+fn give_up(mut st: run.Run, temp: str) {
+    fs_remove(temp) else |_| {}
+    st.status = 4
+}
+
+/// Edit each named file in place; `suffix` empty means no backup.
+pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
+    if names.len == 0 {
+        eprint("{st.program}: no input files")
+        st.status = 4
+        return
+    }
+    let suffix_text = str_from_utf8(suffix) else ""
+    for name in names {
+        let path = str_from_utf8(name) else "?"
+        let info = fs_stat(path) else |_| {
+            eprint("{st.program}: can't read {path}: {reason()}")
+            if st.status < 2 { st.status = 2 }
+            continue
+        }
+        if info[0] != 0 {
+            eprint("{st.program}: couldn't edit {path}: not a regular file")
+            st.status = 4
+            return
+        }
+        let probe = fs_open(path) else |_| {
+            eprint("{st.program}: can't read {path}: {reason()}")
+            if st.status < 2 { st.status = 2 }
+            continue
+        }
+        fs_close(probe) else |_| {}
+        var temp = ""
+        var fd = -1
+        while fd < 0 {
+            temp = temporary_name(dir_of(path))
+            fd = fs_open_perm(temp, 4, 384) else |e| match e {
+                exists => { -1 },
+                not_found => { -2 },
+                denied => { -2 },
+                invalid => { -2 },
+                unsupported => { -2 },
+                io => { -2 },
+            }
+            if fd == -2 {
+                eprint("{st.program}: couldn't open temporary file {temp}: {reason()}")
+                st.status = 4
+                return
+            }
+        }
+        fs_set_owner_fd(fd, info[6], info[7]) else |_| {}
+        fs_set_mode_fd(fd, info[4] & 4095) else |_| {}
+        (mut st.outs).push(run.out_new(fd))
+        let out = st.outs.len - 1
+        let streamed = run.stream_file(mut st, name, out)
+        // GNU's wording for a failed flush of the temporary file (measured);
+        // where a single large write fails first, GNU's message differs.
+        run.flush(mut st.outs[out]) else |_| {
+            eprint("{st.program}: couldn't flush <unknown>: {reason()}")
+            st.outs[out].buf = List[byte]()
+            fs_close(fd) else |_| {}
+            give_up(mut st, temp)
+            return
+        }
+        fs_close(fd) else |_| {}
+        if !streamed {
+            give_up(mut st, temp)
+            return
+        }
+        if suffix_text != "" {
+            let backup = backup_name(path, suffix_text)
+            fs_rename(path, backup) else |_| {
+                eprint("{st.program}: cannot rename {path}: {reason()}")
+                give_up(mut st, temp)
+                return
+            }
+        }
+        fs_rename(temp, path) else |_| {
+            eprint("{st.program}: cannot rename {temp}: {reason()}")
+            give_up(mut st, temp)
+            return
+        }
+    }
+}
