@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Byte oracle: molt against the pinned GNU sed, case by case; no stored answers.
+
+Shape of wolffe-lang/scent bc3be25a tools/oracle.py; own code.
+
+    tools/oracle [--bin target/native/molt] [--only GLOB] [--field]
+
+Each case in tests/cases/*.jsonl (one JSON object a line) names `argv` (after argv[0]),
+and may give `stdin` and `files` ({"text": …} or {"base64": …}, optional "mode"; or
+{"kind": "dir"} or {"kind": "symlink", "target": …}), `env`, and `tree: true` to compare
+the directory after the run. Both programs run as `sed` (GNU sed names itself by argv[0])
+in fresh, identical directories with LC_ALL=C, a scratch HOME, SHELL=/bin/sh and TERM=dumb.
+stdout, stderr, the status and, for `tree` cases, every entry's type, mode, target and
+bytes are compared. One normalisation: in a stderr line naming an -i temporary file, the
+six random characters after `/sed` are masked.
+
+tests/divergences.json holds published differences: {name: {rule, case_sha256, gnu, molt}},
+each outcome as [stdout hex, stderr text, status, tree]. A case agrees, is reviewed (its
+outcomes equal the entry exactly), or differs; a review whose case or outcome moved is
+stale. Exit 1 on any difference or stale review. The gate runs in the pinned container
+against .oracle/sed, and refuses to compare any case while molt-oracle.toml's
+binary_sha256 is empty or .oracle/sed is not that binary. --field compares with a local
+GNU sed (`gsed`, or $MOLT_FIELD_SED) and never gates.
+"""
+import argparse, base64, fnmatch, hashlib, json, os, pathlib, re, shutil, stat, subprocess, sys, tomllib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TEMP = re.compile(r'(/sed)[A-Za-z0-9]{6}(:)')
+
+
+def refuse(text):
+    print('oracle: REFUSED: ' + text, flush=True)
+    sys.exit(2)
+
+
+def data(spec):
+    if 'base64' in spec:
+        return base64.b64decode(spec['base64'])
+    return spec.get('text', '').encode()
+
+
+def prepare(work, case):
+    work.mkdir(parents=True)
+    for name, spec in case.get('files', {}).items():
+        dest = work / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        kind = spec.get('kind')
+        if kind == 'dir':
+            dest.mkdir(exist_ok=True)
+        elif kind == 'symlink':
+            dest.symlink_to(spec['target'])
+            continue
+        else:
+            dest.write_bytes(data(spec))
+        dest.chmod(spec.get('mode', 0o755 if kind == 'dir' else 0o644))
+
+
+def tree(work):
+    out = []
+    for path in sorted(work.rglob('*')):
+        st = path.lstat()
+        entry = [str(path.relative_to(work)), oct(stat.S_IMODE(st.st_mode))]
+        if stat.S_ISLNK(st.st_mode):
+            entry += ['symlink', os.readlink(path)]
+        elif stat.S_ISDIR(st.st_mode):
+            entry += ['dir', '']
+        else:
+            try:
+                entry += ['file', path.read_bytes().hex()]
+            except OSError as e:
+                entry += ['file', 'unreadable: ' + e.strerror]
+        out.append(entry)
+    return out
+
+
+def unlock(work):
+    for path in [work] + [p for p in work.rglob('*') if p.is_dir() and not p.is_symlink()]:
+        path.chmod(0o755)
+
+
+def run(binary, case, work):
+    prepare(work, case)
+    env = {'PATH': os.defpath, 'HOME': str(work.parent), 'LC_ALL': 'C', 'SHELL': '/bin/sh', 'TERM': 'dumb'}
+    env.update(case.get('env', {}))
+    try:
+        r = subprocess.run(['sed'] + case['argv'], executable=str(binary), cwd=work, env=env,
+                           input=data(case.get('stdin', {})), capture_output=True, timeout=case.get('timeout', 10))
+        stderr = '\n'.join(TEMP.sub(r'\1XXXXXX\2', line) if ('temporary file' in line or "couldn't write" in line)
+                           else line for line in r.stderr.decode('latin-1').split('\n'))
+        outcome = [r.stdout.hex(), stderr, r.returncode]
+    except subprocess.TimeoutExpired:
+        outcome = ['', 'HARNESS TIMEOUT', 124]
+    outcome.append(tree(work) if case.get('tree') else None)
+    unlock(work)
+    return outcome
+
+
+def pinned_reference():
+    pin = tomllib.loads((ROOT / 'molt-oracle.toml').read_text())['oracle']
+    reference = ROOT / '.oracle' / 'sed'
+    if os.environ.get('MOLT_IN_CONTAINER') != '1':
+        refuse('the gate runs in the pinned container (tools/in-container)')
+    if not pin['binary_sha256']:
+        refuse('molt-oracle.toml binary_sha256 is empty: the oracle is not pinned yet')
+    if not reference.is_file():
+        refuse('no oracle at .oracle/sed (tools/fetch-oracle stages it)')
+    with open(reference, 'rb') as f:
+        if hashlib.file_digest(f, 'sha256').hexdigest() != pin['binary_sha256']:
+            refuse('.oracle/sed is not the pinned binary')
+    libc = subprocess.check_output(['ldd', '--version']).splitlines()[0].decode()
+    if libc != pin['glibc_line']:
+        refuse('libc identity: ' + libc)
+    return reference
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--bin', default='target/native/molt')
+    ap.add_argument('--only')
+    ap.add_argument('--field', action='store_true')
+    a = ap.parse_args()
+    cases = [json.loads(line) for path in sorted((ROOT / 'tests' / 'cases').glob('*.jsonl'))
+             for line in path.read_text().splitlines() if line.strip()]
+    names = [c['name'] for c in cases]
+    if len(names) != len(set(names)):
+        refuse('two cases share a name')
+    selected = [c for c in cases if not a.only or fnmatch.fnmatchcase(c['name'], a.only)]
+    out = ROOT / 'target' / 'oracle'
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    counts = {'agree': 0, 'reviewed': 0, 'differ': 0, 'stale-review': 0}
+    if not selected:
+        print('oracle: 0 cases: nothing to compare', flush=True)
+        (out / 'summary.json').write_text(json.dumps(dict(counts, cases=0), sort_keys=True) + '\n')
+        return 0
+    ours = (ROOT / a.bin).resolve()
+    if not ours.is_file():
+        refuse('no molt at ' + a.bin)
+    if a.field:
+        reference = pathlib.Path(os.environ.get('MOLT_FIELD_SED') or shutil.which('gsed') or '')
+        if not reference.is_file():
+            refuse('no local GNU sed for the field leg (gsed, or MOLT_FIELD_SED)')
+    else:
+        reference = pinned_reference()
+    reviews = json.loads((ROOT / 'tests' / 'divergences.json').read_text())
+    print('oracle: %s %s against %s, %d cases' % ('FIELD (non-gating)' if a.field else 'GATE', ours, reference,
+                                                  len(selected)), flush=True)
+    for case in selected:
+        name = case['name']
+        work = out / 'work' / name
+        gnu = run(reference, case, work / 'gnu')
+        molt = run(ours, case, work / 'molt')
+        case_sha = hashlib.sha256(json.dumps(case, sort_keys=True).encode()).hexdigest()
+        review = reviews.get(name)
+        if gnu == molt:
+            verdict = 'stale-review' if review else 'agree'
+        elif review and review.get('case_sha256') == case_sha and review.get('gnu') == gnu and review.get('molt') == molt:
+            verdict = 'reviewed'
+        else:
+            verdict = 'stale-review' if review else 'differ'
+        counts[verdict] += 1
+        if verdict != 'agree':
+            (out / 'diffs').mkdir(exist_ok=True)
+            (out / 'diffs' / (name + '.json')).write_text(json.dumps(
+                dict(name=name, verdict=verdict, case_sha256=case_sha, gnu=gnu, molt=molt), indent=1) + '\n')
+            print('%s %s' % (verdict.upper(), name), flush=True)
+    summary = dict(counts, cases=len(selected))
+    (out / 'summary.json').write_text(json.dumps(summary, sort_keys=True) + '\n')
+    print('oracle: %d cases: %d agree, %d reviewed, %d differ, %d stale reviews' % (
+        len(selected), counts['agree'], counts['reviewed'], counts['differ'], counts['stale-review']), flush=True)
+    if a.field:
+        return 0
+    return 1 if counts['differ'] or counts['stale-review'] else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

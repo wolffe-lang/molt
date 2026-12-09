@@ -1,0 +1,9 @@
+#!/bin/sh
+# GNU sed / molt byte differential (tools/oracle.py), in the pinned container;
+# --field runs on the host against a local GNU sed and never gates.
+set -eu
+MOLT_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$MOLT_ROOT"
+case " $* " in *" --field "*) exec python3 -I tools/oracle.py "$@" ;; esac
+if [ "${MOLT_IN_CONTAINER:-}" != 1 ]; then exec tools/in-container tools/oracle "$@"; fi
+exec python3 -I tools/oracle.py "$@"
