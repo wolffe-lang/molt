@@ -5,11 +5,13 @@ byte with GNU sed 4.10.
 
 ## Status
 
-This is the scaffold: the toolchain and oracle pins, the byte harness, the
-regex engine and CI. `molt --help` and `molt --version` work. No sed command
-is implemented yet. The first build that runs scripts is planned in
-`notes/first-light.md`; its rows arrive in `tests/cases/` before the code, so
-every one of them differs from GNU sed today.
+The first light (`notes/first-light.md`): `-n`, `-e`, `-E` and `-r`, `-i`
+with an optional suffix, and `-s`; the commands `s` (flags `g`, `p`, a number,
+`I`, `w`), `p` and `d`; line-number, `$` and regex addresses, ranges and `!`.
+Messages and exit statuses are GNU sed's. Everything else GNU sed accepts is
+refused by name as not implemented yet, and so, for now, are `\1` to `\9` in
+a replacement: their code follows GNU's submatch choice (below) and is still
+to come.
 
 ## How it is checked
 
@@ -36,7 +38,46 @@ gnulib, glibc's regex or busybox is read.
 bc3be25a1a400cc0a384c500c5b413bd918d3007) byte for byte, each file behind a
 two-line notice. `tools/check-vendor` checks the copies against the digests in
 `vendor.toml`, and with `--upstream` against that commit itself. molt's own
-engine code will sit beside the copies in files named `sed_*.lu`.
+engine code sits beside the copies in files named `sed_*.lu`: sed's regex
+dialect where it parts from grep's, and the search a pattern space needs when
+it holds a newline (sed's `.` matches one; the carried engine never crosses its
+line terminator, so molt picks a terminator byte the pattern space lacks).
+
+## How molt picks submatches
+
+GNU sed 4.10 does not choose what `\1` to `\9` stand for by POSIX's
+subexpression rule. Its choice, measured on black-box runs, and the one molt
+follows:
+
+- The whole match is the leftmost-longest one.
+- The submatches come from the first path, in backtracking priority order,
+  that runs from that start to that end: a repeat prefers one more iteration,
+  `?` prefers its operand present, and an alternation prefers the branch
+  written first.
+- An empty branch, as in `(|a)`, is tried after every branch with something
+  in it.
+- An iteration that matches nothing is never taken.
+- A group not entered in the last iteration keeps its earlier value.
+
+So `s/(a|ab)(c|bcd)(d*)/[\1][\2][\3]/` under `-E` gives `[a][bcd][]` on
+`abcd`, where POSIX's rule would give `[ab][c][d]`. The rows in
+`tests/cases/capture.jsonl` pin each part: `capture-alt-prefix` and
+`capture-cap2-alt-swap2` (branch order), `capture-alt-empty` and
+`capture-cap2-empty-mid` (empty branches last), `capture-iter-one` and
+`capture-cap2-empty-alt-star` (no empty iteration), `capture-iter-nested` and
+`capture-cap2-three-way` (no reset), and `capture-star-split` (greed).
+
+## GNU behaviours kept
+
+Some of GNU sed's behaviour looks accidental, but scripts can see it, so molt
+keeps it, each pinned by a row:
+
+- "no previous regular expression" is reported at `char 0`
+  (`regex-re-empty-none`).
+
+The others come with the commands they belong to: a missing label is status 4,
+`-i` with `1q` keeps only what was printed, `a` text ends with a newline under
+`-z`, and an unmatched `{` is reported at `char 0`.
 
 ## Building and testing
 
