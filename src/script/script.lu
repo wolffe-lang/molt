@@ -1,0 +1,585 @@
+//! The sed script parser for this build's commands: `s`, `p` and `d`, with
+//! line-number, `$` and regex addresses, ranges and `!`; `;`, newlines and
+//! comments between commands; `#n` as the first line. Every other GNU sed
+//! command is reported as not implemented yet; anything else is GNU's
+//! "unknown command". Each script piece (an -e, or the script operand) is read
+//! on its own, ending where it ends, and errors carry GNU sed 4.10's text and
+//! position: the piece's number and the count of bytes read when the error was
+//! found (a newline that ends a command early is not counted). Measured with
+//! black-box runs of GNU sed 4.10; no GNU source was read.
+
+/// An address kind: none.
+pub const NONE: int = 0
+
+/// An address kind: a line number.
+pub const LINE: int = 1
+
+/// An address kind: the last line, `$`.
+pub const LAST: int = 2
+
+/// An address kind: a regex.
+pub const REGEX: int = 3
+
+/// One address of a command.
+pub struct Addr {
+    kind: int,
+    line: int,
+    /// An index into Program.regexes; -1 is the empty regex (the last regex used).
+    regex: int,
+}
+
+/// A regex as the script spells it, after sed's own escapes: `\n` is a newline
+/// and an escaped delimiter is the bare delimiter. `expression` and `at` place
+/// its errors (GNU reports them at the end of the command).
+pub struct Pattern {
+    bytes: List[byte],
+    icase: bool,
+    expression: int,
+    at: int,
+}
+
+/// A replacement piece: literal bytes, or the group `group` (0 is the whole match).
+pub struct Piece {
+    literal: List[byte],
+    group: int,
+}
+
+/// An `s` command: its regex, replacement and flags.
+pub struct Subst {
+    regex: int,
+    pieces: List[Piece],
+    global: bool,
+    print: bool,
+    /// The match to replace first (1 unless a number flag names another).
+    nth: int,
+    /// An index into Program.wfiles, or -1.
+    wfile: int,
+}
+
+/// One command with its addresses.
+pub struct Command {
+    a1: Addr,
+    a2: Addr,
+    negate: bool,
+    name: byte,
+    /// An index into Program.substs for `s`.
+    subst: int,
+}
+
+/// A parsed script.
+pub struct Program {
+    commands: List[Command],
+    regexes: List[Pattern],
+    substs: List[Subst],
+    wfiles: List[List[byte]],
+    /// `#n` on the script's first line.
+    quiet: bool,
+}
+
+/// A script error: GNU's text, and where (`positioned` false: no position).
+pub struct Failure {
+    text: List[byte],
+    expression: int,
+    at: int,
+    positioned: bool,
+}
+
+struct Cursor {
+    text: List[byte],
+    at: int,
+    expression: int,
+}
+
+// A character as the byte it is (ASCII here).
+fn ch(c: char) -> byte {
+    c as int as byte
+}
+
+// A string's bytes as a list of this function's own.
+fn own(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() { (mut out).push(b) }
+    out
+}
+
+fn append(mut out: List[byte], b: List[byte]) {
+    for x in b { (mut out).push(x) }
+}
+
+fn fail(mut f: Failure, c: Cursor, at: int, message: str) {
+    f.text = own(message)
+    f.expression = c.expression
+    f.at = at
+    f.positioned = true
+}
+
+fn fail_bytes(mut f: Failure, c: Cursor, at: int, message: List[byte]) {
+    f.text = copy message
+    f.expression = c.expression
+    f.at = at
+    f.positioned = true
+}
+
+fn peek(c: Cursor) -> int {
+    if c.at < c.text.len then c.text[c.at] as int else -1
+}
+
+fn is(c: Cursor, want: char) -> bool {
+    c.at < c.text.len && c.text[c.at] == ch(want)
+}
+
+fn skip_blanks(mut c: Cursor) {
+    while is(c, ' ') || is(c, '\t') { c.at += 1 }
+}
+
+fn digit(v: int) -> bool {
+    v >= 48 && v <= 57
+}
+
+fn number(mut c: Cursor) -> int {
+    var n: int = 0
+    while digit(peek(c)) {
+        if n < 922337203685477580 { n = n * 10 + (peek(c) - 48) }
+        c.at += 1
+    }
+    n
+}
+
+fn not_yet(mut f: Failure, c: Cursor, what: str) {
+    fail(mut f, c, c.at, "{what} is not implemented in molt yet")
+}
+
+// Read up to the delimiter: `\` + delimiter is the bare
+// delimiter, `\n` and `\` + newline are a newline, any other escape is kept as
+// written for the regex or replacement reader. In a regex, a bracket
+// expression is read whole, so the delimiter inside it ends nothing. A newline
+// or the end of the piece leaves it unterminated.
+fn delimited(mut c: Cursor, delim: byte, regex: bool) -> List[byte] ! {unterminated} {
+    var out = List[byte]()
+    loop {
+        if c.at >= c.text.len { return unterminated }
+        let b = c.text[c.at]
+        if b == ch('\n') { return unterminated }
+        c.at += 1
+        if b == delim { return out }
+        if b == ch('\\') {
+            if c.at >= c.text.len { return unterminated }
+            let n = c.text[c.at]
+            c.at += 1
+            if n == delim {
+                (mut out).push(delim)
+            } else if n == ch('n') || n == ch('\n') {
+                (mut out).push(ch('\n'))
+            } else if n == ch('t') && regex {
+                (mut out).push(ch('\t'))
+            } else {
+                (mut out).push(b)
+                (mut out).push(n)
+            }
+        } else if b == ch('[') && regex {
+            (mut out).push(b)
+            bracket(mut c, mut out)?
+        } else {
+            (mut out).push(b)
+        }
+    }
+}
+
+// The rest of a bracket expression after its `[`, through its `]`.
+fn bracket(mut c: Cursor, mut out: List[byte]) -> () ! {unterminated} {
+    if is(c, '^') {
+        (mut out).push(ch('^'))
+        c.at += 1
+    }
+    if is(c, ']') {
+        (mut out).push(ch(']'))
+        c.at += 1
+    }
+    loop {
+        if c.at >= c.text.len || is(c, '\n') { return unterminated }
+        let b = c.text[c.at]
+        c.at += 1
+        if b == ch('\\') && (is(c, 'n') || is(c, 't')) {
+            (mut out).push(if is(c, 'n') then ch('\n') else ch('\t'))
+            c.at += 1
+            continue
+        }
+        (mut out).push(b)
+        if b == ch(']') { return }
+        if b == ch('[') && (is(c, ':') || is(c, '=') || is(c, '.')) {
+            let kind = c.text[c.at]
+            (mut out).push(kind)
+            c.at += 1
+            loop {
+                if c.at >= c.text.len || is(c, '\n') { return unterminated }
+                let x = c.text[c.at]
+                (mut out).push(x)
+                c.at += 1
+                if x == kind && is(c, ']') {
+                    (mut out).push(ch(']'))
+                    c.at += 1
+                    break
+                }
+            }
+        }
+    }
+}
+
+fn regex_flags(mut c: Cursor, mut f: Failure, mut p: Pattern) -> () ! {invalid} {
+    loop {
+        skip_blanks(mut c)
+        if is(c, 'I') {
+            p.icase = true
+            c.at += 1
+        } else if is(c, 'M') {
+            not_yet(mut f, c, "the M flag")
+            return invalid
+        } else {
+            return
+        }
+    }
+}
+
+fn pattern_of(c: Cursor, bytes: List[byte]) -> Pattern {
+    Pattern { bytes: copy bytes, icase: false, expression: c.expression, at: c.at }
+}
+
+// A regex that is the empty regex reuses the last one; there must be one.
+fn add_regex(mut prog: Program, c: Cursor, mut f: Failure, p: Pattern) -> int ! {invalid} {
+    if p.bytes.len > 0 {
+        (mut prog.regexes).push(p)
+        return prog.regexes.len - 1
+    }
+    if prog.regexes.len == 0 {
+        fail(mut f, c, 0, "no previous regular expression")
+        return invalid
+    }
+    -1
+}
+
+fn address(mut c: Cursor, mut f: Failure, mut prog: Program) -> Addr ! {invalid} {
+    var a = Addr { kind: NONE, line: 0, regex: -1 }
+    if digit(peek(c)) {
+        a.kind = LINE
+        a.line = number(mut c)
+        if is(c, '~') {
+            not_yet(mut f, c, "the first~step address")
+            return invalid
+        }
+        return a
+    }
+    if is(c, '$') {
+        c.at += 1
+        a.kind = LAST
+        return a
+    }
+    if is(c, '/') || is(c, '\\') {
+        var delim = ch('/')
+        if is(c, '\\') {
+            c.at += 1
+            if c.at >= c.text.len || is(c, '\n') {
+                fail(mut f, c, c.at, "unterminated address regex")
+                return invalid
+            }
+            delim = c.text[c.at]
+        }
+        c.at += 1
+        let bytes = delimited(mut c, delim, true) else |_| {
+            fail(mut f, c, c.at, "unterminated address regex")
+            return invalid
+        }
+        var p = pattern_of(c, bytes)
+        regex_flags(mut c, mut f, mut p)?
+        p.at = c.at
+        a.kind = REGEX
+        a.regex = add_regex(mut prog, c, mut f, p)?
+        return a
+    }
+    if is(c, '+') || is(c, '~') {
+        not_yet(mut f, c, "the addr,+N and addr,~N addresses")
+        return invalid
+    }
+    a
+}
+
+// After a command: blanks, then the end, a newline or `;` (read), or `#` or
+// `}` (left for the command loop); anything else is extra.
+fn end_of_command(mut c: Cursor, mut f: Failure) -> () ! {invalid} {
+    skip_blanks(mut c)
+    if c.at >= c.text.len || is(c, '#') || is(c, '}') { return }
+    if is(c, '\n') || is(c, ';') {
+        c.at += 1
+        return
+    }
+    c.at += 1
+    fail(mut f, c, c.at, "extra characters after command")
+    invalid
+}
+
+fn replacement(c: Cursor, mut f: Failure, bytes: List[byte]) -> List[Piece] ! {invalid} {
+    var pieces = List[Piece]()
+    var literal = List[byte]()
+    var i = 0
+    while i < bytes.len {
+        let b = bytes[i]
+        var group = -1
+        if b == ch('&') {
+            group = 0
+        } else if b == ch('\\') && i + 1 < bytes.len {
+            let n = bytes[i + 1]
+            i += 1
+            if digit(n as int) {
+                group = n as int - 48
+            } else if n == ch('t') {
+                (mut literal).push(ch('\t'))
+            } else if n == ch('L') || n == ch('U') || n == ch('l') || n == ch('u') || n == ch('E') {
+                not_yet(mut f, c, "case conversion in a replacement")
+                return invalid
+            } else if n == ch('c') ||
+                n == ch('d') ||
+                n == ch('o') ||
+                n == ch('x') ||
+                n == ch('f') ||
+                n == ch('v') ||
+                n == ch('a') ||
+                n == ch('r') {
+                not_yet(mut f, c, "the escape \\{str_from_utf8([n]) else "?"} in a replacement")
+                return invalid
+            } else {
+                (mut literal).push(n)
+            }
+        } else {
+            (mut literal).push(b)
+        }
+        if group >= 0 {
+            if literal.len > 0 {
+                (mut pieces).push(Piece { literal: literal, group: -1 })
+                literal = List[byte]()
+            }
+            (mut pieces).push(Piece { literal: List[byte](), group: group })
+        }
+        i += 1
+    }
+    if literal.len > 0 { (mut pieces).push(Piece { literal: literal, group: -1 }) }
+    pieces
+}
+
+fn subst(mut c: Cursor, mut f: Failure, mut prog: Program) -> int ! {invalid} {
+    if c.at >= c.text.len {
+        fail(mut f, c, c.at, "unterminated 's' command")
+        return invalid
+    }
+    let delim = c.text[c.at]
+    c.at += 1
+    let re_bytes = delimited(mut c, delim, true) else |_| {
+        fail(mut f, c, c.at, "unterminated 's' command")
+        return invalid
+    }
+    let repl_bytes = delimited(mut c, delim, false) else |_| {
+        fail(mut f, c, c.at, "unterminated 's' command")
+        return invalid
+    }
+    var s = Subst {
+        regex: -1,
+        pieces: replacement(c, mut f, repl_bytes)?,
+        global: false,
+        print: false,
+        nth: 0,
+        wfile: -1,
+    }
+    var p = pattern_of(c, re_bytes)
+    loop {
+        if c.at >= c.text.len || is(c, '#') || is(c, '}') { break }
+        let b = c.text[c.at]
+        if b == ch('\n') || b == ch(';') {
+            c.at += 1
+            break
+        }
+        if digit(b as int) {
+            if s.nth > 0 {
+                c.at += 1
+                fail(mut f, c, c.at, "multiple number options to 's' command")
+                return invalid
+            }
+            s.nth = number(mut c)
+            if s.nth == 0 {
+                fail(mut f, c, c.at, "number option to 's' command may not be zero")
+                return invalid
+            }
+            continue
+        }
+        c.at += 1
+        if b == ch(' ') || b == ch('\t') { continue }
+        if b == ch('g') {
+            if s.global {
+                fail(mut f, c, c.at, "multiple 'g' options to 's' command")
+                return invalid
+            }
+            s.global = true
+        } else if b == ch('p') {
+            if s.print {
+                fail(mut f, c, c.at, "multiple 'p' options to 's' command")
+                return invalid
+            }
+            s.print = true
+        } else if b == ch('I') || b == ch('i') {
+            p.icase = true
+        } else if b == ch('M') || b == ch('m') {
+            not_yet(mut f, c, "the M flag")
+            return invalid
+        } else if b == ch('e') {
+            not_yet(mut f, c, "the e flag")
+            return invalid
+        } else if b == ch('w') {
+            skip_blanks(mut c)
+            var name = List[byte]()
+            while c.at < c.text.len && !is(c, '\n') {
+                (mut name).push(c.text[c.at])
+                c.at += 1
+            }
+            if name.len == 0 {
+                fail(mut f, c, c.at, "missing filename in r/R/w/W commands")
+                return invalid
+            }
+            s.wfile = wfile(mut prog, name)
+            break
+        } else {
+            fail(mut f, c, c.at, "unknown option to 's'")
+            return invalid
+        }
+    }
+    if s.nth == 0 { s.nth = 1 }
+    p.at = c.at
+    s.regex = add_regex(mut prog, c, mut f, p)?
+    (mut prog.substs).push(s)
+    prog.substs.len - 1
+}
+
+fn wfile(mut prog: Program, name: List[byte]) -> int {
+    var i = 0
+    while i < prog.wfiles.len {
+        if same(prog.wfiles[i], name) { return i }
+        i += 1
+    }
+    (mut prog.wfiles).push(name)
+    prog.wfiles.len - 1
+}
+
+fn same(a: List[byte], b: List[byte]) -> bool {
+    if a.len != b.len { return false }
+    var i = 0
+    while i < a.len {
+        if a[i] != b[i] { return false }
+        i += 1
+    }
+    true
+}
+
+fn later_command(b: byte) -> bool {
+    for x in "aAbcDeFgGhHilLnNPqQrRtTvwWxyz=:{{".bytes() {
+        if x == b { return true }
+    }
+    false
+}
+
+fn command(mut c: Cursor, mut f: Failure, mut prog: Program) -> () ! {invalid} {
+    let a1 = address(mut c, mut f, mut prog)?
+    var a2 = Addr { kind: NONE, line: 0, regex: -1 }
+    if a1.kind != NONE {
+        skip_blanks(mut c)
+        if is(c, ',') {
+            c.at += 1
+            skip_blanks(mut c)
+            a2 = address(mut c, mut f, mut prog)?
+            if a2.kind == NONE {
+                if c.at < c.text.len { c.at += 1 }
+                fail(mut f, c, c.at, "unexpected ','")
+                return invalid
+            }
+        }
+    }
+    skip_blanks(mut c)
+    var negate = false
+    if is(c, '!') {
+        negate = true
+        c.at += 1
+        skip_blanks(mut c)
+        if is(c, '!') {
+            c.at += 1
+            fail(mut f, c, c.at, "multiple '!'s")
+            return invalid
+        }
+    }
+    if c.at >= c.text.len {
+        fail(mut f, c, c.at, "missing command")
+        return invalid
+    }
+    let name = c.text[c.at]
+    c.at += 1
+    if a1.kind == LINE && a1.line == 0 {
+        if a2.kind == REGEX {
+            not_yet(mut f, c, "the 0,/regexp/ range")
+        } else {
+            fail(mut f, c, c.at, "invalid usage of line address 0")
+        }
+        return invalid
+    }
+    var cmd = Command { a1: a1, a2: a2, negate: negate, name: name, subst: -1 }
+    if name == ch('p') || name == ch('d') {
+        end_of_command(mut c, mut f)?
+    } else if name == ch('s') {
+        cmd.subst = subst(mut c, mut f, mut prog)?
+    } else if name == ch('}') {
+        fail(mut f, c, c.at, "unexpected '}}'")
+        return invalid
+    } else if later_command(name) {
+        not_yet(mut f, c, "the command '{str_from_utf8([name]) else "?"}'")
+        return invalid
+    } else {
+        var text = own("unknown command: '")
+        (mut text).push(name)
+        append(mut text, "'".bytes())
+        fail_bytes(mut f, c, c.at, text)
+        return invalid
+    }
+    (mut prog.commands).push(cmd)
+}
+
+/// Parse the script pieces in order into one program.
+pub fn parse(pieces: List[List[byte]], mut f: Failure) -> Program ! {invalid} {
+    var prog = Program {
+        commands: List[Command](),
+        regexes: List[Pattern](),
+        substs: List[Subst](),
+        wfiles: List[List[byte]](),
+        quiet: false,
+    }
+    var n = 0
+    while n < pieces.len {
+        var c = Cursor { text: copy pieces[n], at: 0, expression: n + 1 }
+        // POSIX: the script's first two characters `#n` suppress the default output.
+        if n == 0 && c.text.len >= 2 && c.text[0] == ch('#') && c.text[1] == ch('n') {
+            prog.quiet = true
+        }
+        loop {
+            while is(c, ' ') || is(c, '\t') || is(c, '\n') || is(c, ';') { c.at += 1 }
+            if c.at >= c.text.len { break }
+            if is(c, '#') {
+                while c.at < c.text.len && !is(c, '\n') { c.at += 1 }
+                continue
+            }
+            command(mut c, mut f, mut prog)?
+        }
+        n += 1
+    }
+    prog
+}
+
+/// The highest group a replacement names (0 when it names none but `&`).
+pub fn highest_group(s: Subst) -> int {
+    var top = 0
+    for piece in s.pieces {
+        if piece.group > top { top = piece.group }
+    }
+    top
+}

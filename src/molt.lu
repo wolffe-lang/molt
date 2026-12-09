@@ -7,6 +7,7 @@
 // busybox source is read.
 use std.env
 use cli
+use script
 
 fn error_bytes(name: str, middle: str, text: List[byte]) {
     var line = List[byte]()
@@ -34,6 +35,11 @@ fn main() -> int {
         for line in cli.usage_lines(name) { eprint(line) }
         return 1
     }
-    eprint("{name}: no sed command is implemented yet")
+    var failure = script.Failure { text: List[byte](), expression: 0, at: 0, positioned: false }
+    let prog = script.parse(o.expressions, mut failure) else |_| {
+        error_bytes(name, "-e expression #{failure.expression}, char {failure.at}: ", failure.text)
+        return 1
+    }
+    eprint("{name}: running {prog.commands.len} commands is not implemented yet")
     1
 }
