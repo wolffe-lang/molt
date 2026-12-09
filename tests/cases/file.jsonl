@@ -1,0 +1,8 @@
+{"name":"file-missing-file","argv":["p","nofile"],"stdin":{"text":""},"section":"file"}
+{"name":"file-missing-then-file","argv":["-n","p","nofile","f"],"stdin":{"text":""},"files":{"f":{"text":"x\n"}},"section":"file"}
+{"name":"file-dir-operand","argv":["p","d"],"stdin":{"text":""},"files":{"d":{"kind":"dir"}},"section":"file"}
+{"name":"file-s-files-dollar","argv":["-n","$p","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\nb\n"},"f2":{"text":"c\nd\n"}},"section":"file"}
+{"name":"file-s-files-dollar-s","argv":["-s","-n","$p","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\nb\n"},"f2":{"text":"c\nd\n"}},"section":"file"}
+{"name":"file-s-files-nonl","argv":["p","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a"},"f2":{"text":"b"}},"section":"file"}
+{"name":"file-s-sep-flag","argv":["--separate","-n","$p","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\n"},"f2":{"text":"c\n"}},"section":"file"}
+{"name":"file-stdin-dash","argv":["p","-"],"stdin":{"text":"a\n"},"section":"file"}
