@@ -1,0 +1,23 @@
+{"name":"empty-match-xstar-g","argv":["s/x*/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-bstar-g","argv":["s/b*/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-astar-g","argv":["s/a*/-/g"],"stdin":{"text":"baaac\n"},"section":"empty-match"}
+{"name":"empty-match-bstar-2","argv":["s/b*/-/2"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-bstar-3","argv":["s/b*/-/3"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-bstar-2g","argv":["s/b*/-/2g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-lstar-g","argv":["s/l*/-/g"],"stdin":{"text":"hello\n"},"section":"empty-match"}
+{"name":"empty-match-empty-line","argv":["s/x*/-/g"],"stdin":{"text":"\n"},"section":"empty-match"}
+{"name":"empty-match-astar-2","argv":["s/a*/-/2"],"stdin":{"text":"aaa\n"},"section":"empty-match"}
+{"name":"empty-match-dollar-g","argv":["s/$/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-caret-g","argv":["s/^/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-bstar-1","argv":["s/b*/-/"],"stdin":{"text":"bbc\n"},"section":"empty-match"}
+{"name":"empty-match-ab-or-empty","argv":["s/\\(ab\\)*/-/g"],"stdin":{"text":"xabab\n"},"section":"empty-match"}
+{"name":"empty-match-bstar-4","argv":["s/b*/-/4"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-bstar-5","argv":["s/b*/-/5"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-ere-alt","argv":["-E","s/b*|c/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-word-b","argv":["s/\\b/|/g"],"stdin":{"text":"ab cd\n"},"section":"empty-match"}
+{"name":"empty-match-word-lt","argv":["s/\\</</g"],"stdin":{"text":"ab cd\n"},"section":"empty-match"}
+{"name":"empty-match-word-B","argv":["s/\\B/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-print","argv":["-n","s/x*/-/gp"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-after-match","argv":["s/a\\|x*/-/g"],"stdin":{"text":"abc\n"},"section":"empty-match"}
+{"name":"empty-match-e2-backref-empty","argv":["s/\\(x*\\)\\1/-/g"],"stdin":{"text":"ab\n"},"section":"empty-match"}
+{"name":"empty-match-e2-I-g","argv":["s/A*/-/Ig"],"stdin":{"text":"baAc\n"},"section":"empty-match"}
