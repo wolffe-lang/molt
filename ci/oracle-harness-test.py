@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""The byte harness itself: what reaches each program, and what it records of the
+directory a case leaves behind. tools/oracle.py's run() is called directly, with
+/bin/sh standing in for both programs, so this runs anywhere without GNU sed or
+molt. Own code."""
+import importlib.util
+import pathlib
+import tempfile
+import unittest
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location('oracle', ROOT / 'tools/oracle.py')
+oracle = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(oracle)
+SH = pathlib.Path('/bin/sh')
+ARGV0 = ['-c', 'printf "%s\\n" "$0"']
+
+
+class Run(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.count = 0
+
+    def run_case(self, case):
+        self.count += 1
+        return oracle.run(SH, case, pathlib.Path(self.tmp.name) / str(self.count))
+
+    def entries(self, outcome):
+        return {entry[0]: entry for entry in outcome[3]}
+
+    def test_argv0_is_sed_by_default(self):
+        self.assertEqual(bytes.fromhex(self.run_case({'argv': ARGV0})[0]), b'sed\n')
+
+    def test_argv0_is_the_cases_when_it_names_one(self):
+        for name in ('molt', '/bin/sed'):
+            out = self.run_case({'argv0': name, 'argv': ARGV0})
+            self.assertEqual(bytes.fromhex(out[0]), name.encode() + b'\n')
+
+    def test_a_hard_link_shares_its_targets_inode(self):
+        out = self.run_case({'argv': ['-c', ':'], 'tree': True,
+                             'files': {'f': {'text': 'a\n'}, 'h': {'kind': 'hardlink', 'target': 'f'}}})
+        f, h = self.entries(out)['f'], self.entries(out)['h']
+        self.assertEqual(f[2:], h[2:], 'the same bytes, link count and inode')
+        self.assertEqual(f[4], 2, 'two links')
+
+    def test_the_tree_tells_a_kept_inode_from_a_new_one(self):
+        files = {'f': {'text': 'a\n'}, 'h': {'kind': 'hardlink', 'target': 'f'}}
+        kept = self.entries(self.run_case({'argv': ['-c', ':'], 'tree': True, 'files': files}))
+        self.assertEqual(kept['f'][5], 'was f,h')
+        renamed = self.entries(self.run_case({'argv': ['-c', 'cp f t && mv t f'], 'tree': True, 'files': files}))
+        self.assertEqual(renamed['f'][5], 'new', 'a rename over the name is a new inode')
+        self.assertEqual(renamed['f'][4], 1)
+        self.assertEqual(renamed['h'][5], 'was f,h', 'the other name keeps the old inode')
+        moved = self.entries(self.run_case({'argv': ['-c', 'mv f g'], 'tree': True, 'files': {'f': {'text': 'a\n'}}}))
+        self.assertEqual(moved['g'][5], 'was f')
+
+    def test_a_file_size_limit_cuts_writes_without_a_signal(self):
+        out = self.run_case({'fsize': 10, 'tree': True, 'argv': ['-c', 'printf 0123456789abcdef > f; echo "rc=$?"']})
+        self.assertEqual(out[2], 0, 'SIGXFSZ is ignored, so the write fails and the shell goes on')
+        self.assertEqual(bytes.fromhex(out[0]), b'rc=1\n')
+        self.assertEqual(self.entries(out)['f'][3], b'0123456789'.hex())
+
+    def test_temporary_names_are_masked_in_messages_only(self):
+        out = self.run_case({'argv': ['-c', 'echo "sed: couldn\'t open temporary file ./sedAb12Z9: Permission denied" >&2']})
+        self.assertEqual(out[1], "sed: couldn't open temporary file ./sedXXXXXX: Permission denied\n")
+
+
+if __name__ == '__main__':
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Run))
+    print(('PASS' if result.wasSuccessful() else 'FAIL') + ' oracle-harness')
+    raise SystemExit(not result.wasSuccessful())
