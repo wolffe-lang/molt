@@ -1,1 +1,82 @@
-{}
+{
+ "cli-argv0-usage": {
+  "case_sha256": "384c5b3d34a5733053ae70bcd2635d663fd3b6de04b05bc26296174759b6f709",
+  "gnu": [
+   "",
+   "Usage: molt [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n      --debug\n                 annotate program execution\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  --follow-symlinks\n                 follow symlinks when processing in place\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -l N, --line-length=N\n                 specify the desired line-wrap length for the 'l' command\n  --posix\n                 disable all GNU extensions.\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n                 (for portability use POSIX -E).\n  -s, --separate\n                 consider files as separate rather than as a single,\n                 continuous long stream.\n      --sandbox\n                 operate in sandbox mode (disable e/r/w commands).\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nIf no -e, --expression, -f, or --file option is given, then the first\nnon-option argument is taken as the sed script to interpret.  All\nremaining arguments are names of input files; if no input files are\nspecified, then the standard input is read.\n\nGNU sed home page: <https://www.gnu.org/software/sed/>.\nGeneral help using GNU software: <https://www.gnu.org/gethelp/>.\n",
+   1,
+   null
+  ],
+  "molt": [
+   "",
+   "Usage: molt [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the s, p and d commands.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "usage-body"
+ },
+ "cli-bad-option": {
+  "case_sha256": "1e71d0d5921fc7925a852865480c4a7e5fe2382b84e2d407e6ccbdee15b93100",
+  "gnu": [
+   "",
+   "sed: invalid option -- 'k'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n      --debug\n                 annotate program execution\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  --follow-symlinks\n                 follow symlinks when processing in place\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -l N, --line-length=N\n                 specify the desired line-wrap length for the 'l' command\n  --posix\n                 disable all GNU extensions.\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n                 (for portability use POSIX -E).\n  -s, --separate\n                 consider files as separate rather than as a single,\n                 continuous long stream.\n      --sandbox\n                 operate in sandbox mode (disable e/r/w commands).\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nIf no -e, --expression, -f, or --file option is given, then the first\nnon-option argument is taken as the sed script to interpret.  All\nremaining arguments are names of input files; if no input files are\nspecified, then the standard input is read.\n\nGNU sed home page: <https://www.gnu.org/software/sed/>.\nGeneral help using GNU software: <https://www.gnu.org/gethelp/>.\n",
+   1,
+   null
+  ],
+  "molt": [
+   "",
+   "sed: invalid option -- 'k'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the s, p and d commands.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "usage-body"
+ },
+ "cli-help": {
+  "case_sha256": "f559c79ae72a7d434241b1142adf0e4670c16d871bbf692b4ec12442263972e5",
+  "gnu": [
+   "55736167653a20736564205b4f5054494f4e5d2e2e2e207b7363726970742d6f6e6c792d69662d6e6f2d6f746865722d7363726970747d205b696e7075742d66696c655d2e2e2e0a0a20202d6e2c202d2d71756965742c202d2d73696c656e740a20202020202020202020202020202020207375707072657373206175746f6d61746963207072696e74696e67206f66207061747465726e2073706163650a2020202020202d2d64656275670a2020202020202020202020202020202020616e6e6f746174652070726f6772616d20657865637574696f6e0a20202d65207363726970742c202d2d65787072657373696f6e3d7363726970740a2020202020202020202020202020202020616464207468652073637269707420746f2074686520636f6d6d616e647320746f2062652065786563757465640a20202d66207363726970742d66696c652c202d2d66696c653d7363726970742d66696c650a20202020202020202020202020202020206164642074686520636f6e74656e7473206f66207363726970742d66696c6520746f2074686520636f6d6d616e647320746f2062652065786563757465640a20202d2d666f6c6c6f772d73796d6c696e6b730a2020202020202020202020202020202020666f6c6c6f772073796d6c696e6b73207768656e2070726f63657373696e6720696e20706c6163650a20202d695b5355464649585d2c202d2d696e2d706c6163655b3d5355464649585d0a2020202020202020202020202020202020656469742066696c657320696e20706c61636520286d616b6573206261636b75702069662053554646495820737570706c696564290a20202d6c204e2c202d2d6c696e652d6c656e6774683d4e0a202020202020202020202020202020202073706563696679207468652064657369726564206c696e652d77726170206c656e67746820666f722074686520276c2720636f6d6d616e640a20202d2d706f7369780a202020202020202020202020202020202064697361626c6520616c6c20474e5520657874656e73696f6e732e0a20202d452c202d722c202d2d7265676578702d657874656e6465640a202020202020202020202020202020202075736520657874656e64656420726567756c61722065787072657373696f6e7320696e20746865207363726970740a202020202020202020202020202020202028666f7220706f72746162696c6974792075736520504f534958202d45292e0a20202d732c202d2d73657061726174650a2020202020202020202020202020202020636f6e73696465722066696c657320617320736570617261746520726174686572207468616e20617320612073696e676c652c0a2020202020202020202020202020202020636f6e74696e756f7573206c6f6e672073747265616d2e0a2020202020202d2d73616e64626f780a20202020202020202020202020202020206f70657261746520696e2073616e64626f78206d6f6465202864697361626c6520652f722f7720636f6d6d616e6473292e0a20202d752c202d2d756e62756666657265640a20202020202020202020202020202020206c6f6164206d696e696d616c20616d6f756e7473206f6620646174612066726f6d2074686520696e7075742066696c657320616e6420666c7573680a2020202020202020202020202020202020746865206f75747075742062756666657273206d6f7265206f6674656e0a20202d7a2c202d2d6e756c6c2d646174610a20202020202020202020202020202020207365706172617465206c696e6573206279204e554c20636861726163746572730a2020202020202d2d68656c702020202020646973706c617920746869732068656c7020616e6420657869740a2020202020202d2d76657273696f6e20206f75747075742076657273696f6e20696e666f726d6174696f6e20616e6420657869740a0a4966206e6f202d652c202d2d65787072657373696f6e2c202d662c206f72202d2d66696c65206f7074696f6e20697320676976656e2c207468656e207468652066697273740a6e6f6e2d6f7074696f6e20617267756d656e742069732074616b656e20617320746865207365642073637269707420746f20696e746572707265742e2020416c6c0a72656d61696e696e6720617267756d656e747320617265206e616d6573206f6620696e7075742066696c65733b206966206e6f20696e7075742066696c6573206172650a7370656369666965642c207468656e20746865207374616e6461726420696e70757420697320726561642e0a0a474e552073656420686f6d6520706167653a203c68747470733a2f2f7777772e676e752e6f72672f736f6674776172652f7365642f3e2e0a47656e6572616c2068656c70207573696e6720474e5520736f6674776172653a203c68747470733a2f2f7777772e676e752e6f72672f67657468656c702f3e2e0a452d6d61696c20627567207265706f72747320746f3a203c6275672d73656440676e752e6f72673e2e0a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "55736167653a20736564205b4f5054494f4e5d2e2e2e207b7363726970742d6f6e6c792d69662d6e6f2d6f746865722d7363726970747d205b696e7075742d66696c655d2e2e2e0a0a20202d6e2c202d2d71756965742c202d2d73696c656e740a20202020202020202020202020202020207375707072657373206175746f6d61746963207072696e74696e67206f66207061747465726e2073706163650a20202d65207363726970742c202d2d65787072657373696f6e3d7363726970740a2020202020202020202020202020202020616464207468652073637269707420746f2074686520636f6d6d616e647320746f2062652065786563757465640a20202d695b5355464649585d2c202d2d696e2d706c6163655b3d5355464649585d0a2020202020202020202020202020202020656469742066696c657320696e20706c61636520286d616b6573206261636b75702069662053554646495820737570706c696564290a20202d452c202d722c202d2d7265676578702d657874656e6465640a202020202020202020202020202020202075736520657874656e64656420726567756c61722065787072657373696f6e7320696e20746865207363726970740a20202d732c202d2d73657061726174650a2020202020202020202020202020202020636f6e73696465722066696c657320617320736570617261746520726174686572207468616e20617320612073696e676c650a2020202020202020202020202020202020636f6e74696e756f7573206c6f6e672073747265616d0a2020202020202d2d68656c702020202020646973706c617920746869732068656c7020616e6420657869740a2020202020202d2d76657273696f6e20206f75747075742076657273696f6e20696e666f726d6174696f6e20616e6420657869740a0a54686973206275696c64206f66206d6f6c742072756e732074686520732c207020616e64206420636f6d6d616e64732e0a6d6f6c7420686f6d6520706167653a203c68747470733a2f2f6769746875622e636f6d2f776f6c6666652d6c616e672f6d6f6c743e2e0a",
+   "",
+   0,
+   null
+  ],
+  "rule": "usage-body"
+ },
+ "cli-no-script": {
+  "case_sha256": "f833d578f419213cc5b4fcb2ba5fcb08636d11fc71747d9097ae9a685a36842d",
+  "gnu": [
+   "",
+   "Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n      --debug\n                 annotate program execution\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  --follow-symlinks\n                 follow symlinks when processing in place\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -l N, --line-length=N\n                 specify the desired line-wrap length for the 'l' command\n  --posix\n                 disable all GNU extensions.\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n                 (for portability use POSIX -E).\n  -s, --separate\n                 consider files as separate rather than as a single,\n                 continuous long stream.\n      --sandbox\n                 operate in sandbox mode (disable e/r/w commands).\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nIf no -e, --expression, -f, or --file option is given, then the first\nnon-option argument is taken as the sed script to interpret.  All\nremaining arguments are names of input files; if no input files are\nspecified, then the standard input is read.\n\nGNU sed home page: <https://www.gnu.org/software/sed/>.\nGeneral help using GNU software: <https://www.gnu.org/gethelp/>.\n",
+   1,
+   null
+  ],
+  "molt": [
+   "",
+   "Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the s, p and d commands.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "usage-body"
+ },
+ "cli-version": {
+  "case_sha256": "c48b085319710c4cf1c94349950f27fecc87ccde0a4a9b634511183d0aa81d61",
+  "gnu": [
+   "7365642028474e55207365642920342e31300a436f70797269676874202843292032303236204672656520536f66747761726520466f756e646174696f6e2c20496e632e0a4c6963656e73652047504c76332b3a20474e552047504c2076657273696f6e2033206f72206c61746572203c68747470733a2f2f676e752e6f72672f6c6963656e7365732f67706c2e68746d6c3e2e0a54686973206973206672656520736f6674776172653a20796f7520617265206672656520746f206368616e676520616e64207265646973747269627574652069742e0a5468657265206973204e4f2057415252414e54592c20746f2074686520657874656e74207065726d6974746564206279206c61772e0a0a5772697474656e206279204a61792046656e6c61736f6e2c20546f6d204c6f72642c204b656e2050697a7a696e692c0a50616f6c6f20426f6e7a696e692c204a696d204d65796572696e672c20616e6420417373616620476f72646f6e2e0a0a54686973207365642070726f6772616d20776173206275696c7420776974686f75742053454c696e757820737570706f72742e0a0a474e552073656420686f6d6520706167653a203c68747470733a2f2f7777772e676e752e6f72672f736f6674776172652f7365642f3e2e0a47656e6572616c2068656c70207573696e6720474e5520736f6674776172653a203c68747470733a2f2f7777772e676e752e6f72672f67657468656c702f3e2e0a452d6d61696c20627567207265706f72747320746f3a203c6275672d73656440676e752e6f72673e2e0a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "6d6f6c7420302e312e300a47504c2d332e302d6f722d6c6174657220776974682074686520776f6c6620547261696e696e672044617461205065726d697373696f6e2e0a",
+   "",
+   0,
+   null
+  ],
+  "rule": "version-text"
+ }
+}
