@@ -10,8 +10,7 @@ with an optional suffix, and `-s`; the commands `s` (flags `g`, `p`, a number,
 `I`, `w`), `p` and `d`; line-number, `$` and regex addresses, ranges and `!`.
 Messages and exit statuses are GNU sed's. Everything else GNU sed accepts is
 refused by name as not implemented yet, and so, for now, are `\1` to `\9` in
-a replacement: their code follows GNU's submatch choice (below) and is still
-to come.
+a replacement; they will follow GNU's submatch choice (below).
 
 ## How it is checked
 
