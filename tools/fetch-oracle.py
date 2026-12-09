@@ -10,6 +10,13 @@ GNU sed names itself by argv[0]), the image's C library line and, once pinned,
 its digest. While binary_sha256 is empty the measured digest is printed as
 UNPINNED and recorded in .oracle/identity.json; the harness then compares no
 case. A download that fails on every URL exits 75: not a verdict.
+
+    python3 -I tools/fetch-oracle.py            stage .oracle/sed (in the container)
+    python3 -I tools/fetch-oracle.py --verify   prove .oracle/sed is the pinned binary
+
+--verify builds nothing: it refuses an empty pin, a missing .oracle/sed and a
+binary of another digest, then checks the version and C library lines. CI runs
+it after both byte comparisons, so no run compares against another binary.
 """
 import hashlib, json, pathlib, shutil, subprocess, sys, tempfile, tomllib, urllib.request
 
@@ -63,7 +70,21 @@ def verify(binary):
     return seen
 
 
+def verify_staged():
+    require(PIN['binary_sha256'], 'binary_sha256 is empty: the oracle is not pinned')
+    staged = ROOT / '.oracle' / 'sed'
+    require(staged.is_file(), 'no oracle at .oracle/sed')
+    seen = digest(staged)
+    require(seen == PIN['binary_sha256'], '.oracle/sed is not the pinned binary: sha256 %s' % seen)
+    verify(staged)
+    print('fetch-oracle: VERIFIED .oracle/sed is the pinned binary, sha256 %s' % seen)
+    return 0
+
+
 def main():
+    if sys.argv[1:] == ['--verify']:
+        return verify_staged()
+    require(not sys.argv[1:], 'usage: fetch-oracle.py [--verify]')
     stage = ROOT / '.oracle'
     stage.mkdir(exist_ok=True)
     if (stage / 'sed').exists() and PIN['binary_sha256']:
