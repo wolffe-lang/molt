@@ -1,0 +1,3 @@
+{"name":"script-file-f-file","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"#n\ns/a/b/p\n"}},"section":"script-file"}
+{"name":"script-file-f-stdin","argv":["-f","-","in"],"stdin":{"text":"s/a/b/\n"},"files":{"in":{"text":"a\n"}},"section":"script-file"}
+{"name":"script-file-f-char","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"p\ns/a\n"}},"section":"script-file"}
