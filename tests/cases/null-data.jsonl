@@ -1,0 +1,20 @@
+{"name":"null-data-z-basic","argv":["-z","s/^a/X/"],"stdin":{"base64":"YTEAYTIA"},"section":"null-data"}
+{"name":"null-data-z-nonl-end","argv":["-z","p"],"stdin":{"base64":"YQBi"},"section":"null-data"}
+{"name":"null-data-z-N-joiner","argv":["-z","N"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z-G-joiner","argv":["-z","G"],"stdin":{"base64":"YQA="},"section":"null-data"}
+{"name":"null-data-z-dot","argv":["-z","s/a.b/X/"],"stdin":{"base64":"YQpiAA=="},"section":"null-data"}
+{"name":"null-data-z-negclass","argv":["-z","s/a[^x]b/X/"],"stdin":{"base64":"YQpiAA=="},"section":"null-data"}
+{"name":"null-data-z-caret","argv":["-z","s/^b/X/"],"stdin":{"base64":"YQpiAA=="},"section":"null-data"}
+{"name":"null-data-z-final","argv":["-z","s/b/X/"],"stdin":{"base64":"YQBi"},"section":"null-data"}
+{"name":"null-data-z2-dot-joiner","argv":["-z","N;s/a.b/X/"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z2-negclass-joiner","argv":["-z","N;s/a[^x]b/X/"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z2-escape-n-joiner","argv":["-z","N;s/a\\nb/X/"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z2-escape-n-lf","argv":["-z","s/a\\nb/X/"],"stdin":{"base64":"YQpiAA=="},"section":"null-data"}
+{"name":"null-data-z2-D","argv":["-z","N;P;D"],"stdin":{"base64":"YQBiAGMA"},"section":"null-data"}
+{"name":"null-data-z2-H-g","argv":["-z","-n","H;${g;p}"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z2-y-n","argv":["-z","N;y/\\n/,/"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z2-subst-n","argv":["-z","N;s/\\n/,/"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z2-repl-n","argv":["-z","s/a/x\\ny/"],"stdin":{"base64":"YQA="},"section":"null-data"}
+{"name":"null-data-z2-eq","argv":["-z","="],"stdin":{"base64":"YQA="},"section":"null-data"}
+{"name":"null-data-z2-a","argv":["-z","1a foo"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z2-i-c","argv":["-z","-e","1i top","-e","2c mid"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
