@@ -1,0 +1,4 @@
+{"name":"option-u-flag","argv":["-u","p"],"stdin":{"text":"a\n"},"section":"option"}
+{"name":"option-posix-flag","argv":["--posix","p"],"stdin":{"text":"a\n"},"section":"option"}
+{"name":"option-debug-flag","argv":["--debug","p"],"stdin":{"text":"a\n"},"section":"option"}
+{"name":"option-symlink-follow","argv":["-i","--follow-symlinks","s/a/b/","l"],"stdin":{"text":""},"files":{"t":{"text":"a\n"},"l":{"kind":"symlink","target":"t"}},"section":"option"}
