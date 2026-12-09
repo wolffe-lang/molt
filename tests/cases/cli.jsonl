@@ -1,0 +1,17 @@
+{"name":"cli-bad-option","argv":["-k","p"],"stdin":{"text":""},"section":"cli"}
+{"name":"cli-no-script","argv":[],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-help","argv":["--help"],"stdin":{"text":""},"section":"cli"}
+{"name":"cli-version","argv":["--version"],"stdin":{"text":""},"section":"cli"}
+{"name":"cli-argv0-error","argv0":"molt","argv":["k"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-argv0-usage","argv0":"molt","argv":[],"stdin":{"text":""},"section":"cli"}
+{"name":"cli-argv0-path-error","argv0":"/bin/sed","argv":["k"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-argv0-missing-file","argv0":"molt","argv":["p","nofile"],"stdin":{"text":""},"section":"cli"}
+{"name":"cli-unknown-cmd","argv":["k"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-unexpected-brace","argv":["p}"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-comment","argv":["p # comment"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-e-join","argv":["-e","s/a/b/","-e","s/b/c/"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-expr-char","argv":["-e","p","-e","s/a"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-hash-n","argv":["#n\np"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-hash-n-space","argv":["#n \np"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-hash-n-second-e","argv":["-e","p","-e","#n"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-E-r","argv":["-r","s/(a)/[\\1]/"],"stdin":{"text":"a\n"},"section":"cli"}
