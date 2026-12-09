@@ -1,0 +1,4 @@
+{"name":"block-unmatched-brace","argv":["{p"],"stdin":{"text":"a\n"},"section":"block"}
+{"name":"block-brace-semicolon","argv":["-n","1{p;p}"],"stdin":{"text":"a\n"},"section":"block"}
+{"name":"block-brace-nested","argv":["-n","1,2{/b/{p}}"],"stdin":{"text":"a\nb\n"},"section":"block"}
+{"name":"block-semicolon-after-brace","argv":["-n","{p};p"],"stdin":{"text":"a\n"},"section":"block"}
