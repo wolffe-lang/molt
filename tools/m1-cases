@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""The first light's generated slice: addresses x commands x syntax x inputs x options,
+plus the -i form of each address and command; no stored answers (tools/oracle asks GNU sed).
+
+    python3 -I tools/m1-cases            check tests/cases/m1-generated.jsonl and the floor
+    python3 -I tools/m1-cases --write    write it
+
+Deterministic: the same tool writes the same bytes. The floor is the exact case count, so
+the slice never shrinks without this file saying so. Own code.
+"""
+import argparse
+import base64
+import json
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DEST = ROOT / 'tests' / 'cases' / 'm1-generated.jsonl'
+FLOOR = 1980
+
+ADDRESSES = [('all', ''), ('line2', '2'), ('last', '$'), ('re', '/b/'), ('re-pct', '\\%b%'), ('re-I', '/B/I'),
+             ('lines2-4', '2,4'), ('re-to-last', '/b/,$'), ('line2-to-re', '2,/d/'), ('lines4-2', '4,2')]
+# (tag, BRE script, ERE script)
+COMMANDS = [('p', 'p', 'p'), ('d', 'd', 'd'), ('s', 's/b/X/', 's/b/X/'), ('s-g', 's/b/X/g', 's/b/X/g'),
+            ('s-bstar-g', 's/b*/-/g', 's/b*/-/g'), ('s-2', 's/b/X/2', 's/b/X/2'), ('s-I', 's/B/x/I', 's/B/x/I'),
+            ('s-swap', 's/\\(b\\)\\(c\\)/\\2\\1/', 's/(b)(c)/\\2\\1/'), ('s-amp-p', 's/b/[&]/p', 's/b/[&]/p')]
+SYNTAXES = [('B', []), ('E', ['-E'])]
+PLAIN = b'abc\nbcd\ncde\nbbb\nd\nxbcx\n'
+INPUTS = [('plain', PLAIN), ('nonl', PLAIN[:-1]), ('empty', b''), ('one', b'abc\n'), ('nul', b'a\x00bc\nb\x00d\n')]
+OPTIONS = [('', []), ('-n', ['-n'])]
+
+
+def payload(b):
+    if all(0x20 <= c < 0x7f or c == 0x0a for c in b):
+        return {'text': b.decode('ascii')}
+    return {'base64': base64.b64encode(b).decode()}
+
+
+def cases():
+    for syntax, flags in SYNTAXES:
+        for address_tag, address in ADDRESSES:
+            for command_tag, bre, ere in COMMANDS:
+                script = address + (ere if flags else bre)
+                stem = 'm1-%s-%s-%s' % (syntax, address_tag, command_tag)
+                for input_tag, data in INPUTS:
+                    for option_tag, option in OPTIONS:
+                        yield dict(name=stem + '-' + input_tag + option_tag, argv=flags + option + [script, 'in'],
+                                   stdin={'text': ''}, files={'in': payload(data)}, section='m1-generated')
+                yield dict(name=stem + '-inplace', argv=['-i'] + flags + [script, 'in'], stdin={'text': ''},
+                           files={'in': payload(PLAIN)}, tree=True, section='m1-generated')
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--write', action='store_true')
+    a = ap.parse_args()
+    rows = list(cases())
+    text = ''.join(json.dumps(c, separators=(',', ':')) + '\n' for c in rows)
+    names = [c['name'] for c in rows]
+    if len(set(names)) != len(names):
+        raise SystemExit('m1-cases: STOP two generated cases share a name')
+    if len(rows) != FLOOR:
+        raise SystemExit('m1-cases: STOP the case count is %d, the floor %d' % (len(rows), FLOOR))
+    if a.write:
+        DEST.write_text(text)
+    elif not DEST.is_file() or DEST.read_text() != text:
+        raise SystemExit('m1-cases: STOP %s is stale: run tools/m1-cases --write' % DEST.relative_to(ROOT))
+    print('m1-cases: %d cases: %d addresses x %d commands x %d syntaxes x (%d inputs x %d option sets + -i)'
+          % (len(rows), len(ADDRESSES), len(COMMANDS), len(SYNTAXES), len(INPUTS), len(OPTIONS)), flush=True)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
