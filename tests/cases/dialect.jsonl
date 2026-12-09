@@ -1,0 +1,32 @@
+{"name":"dialect-d3-ere-brace-nolower","argv":["-E","s/a{,2}/[&]/"],"stdin":{"text":"aa\n"},"section":"dialect"}
+{"name":"dialect-d3-ere-empty-group","argv":["-E","s/()a/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-ere-double-bar","argv":["-E","s/a||b/[&]/"],"stdin":{"text":"b\n"},"section":"dialect"}
+{"name":"dialect-d3-ere-lazy","argv":["-E","s/a+?/[&]/"],"stdin":{"text":"aa\n"},"section":"dialect"}
+{"name":"dialect-d3-ere-double-plus","argv":["-E","s/a++/[&]/"],"stdin":{"text":"aa\n"},"section":"dialect"}
+{"name":"dialect-d3-ere-backref","argv":["-E","s/(a)\\1/[&]/"],"stdin":{"text":"aa\n"},"section":"dialect"}
+{"name":"dialect-d3-ere-escaped-brace","argv":["-E","s/a\\{/[&]/"],"stdin":{"text":"a{\n"},"section":"dialect"}
+{"name":"dialect-d3-bre-brace-start","argv":["s/\\{1\\}a/[&]/"],"stdin":{"text":"{1}a\n"},"section":"dialect"}
+{"name":"dialect-d3-bre-brace-nolower","argv":["s/a\\{,2\\}/[&]/"],"stdin":{"text":"aa\n"},"section":"dialect"}
+{"name":"dialect-d3-bre-caret-group","argv":["s/\\(^a\\)/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-bre-caret-mid","argv":["s/a^b/[&]/"],"stdin":{"text":"a^b\n"},"section":"dialect"}
+{"name":"dialect-d3-bre-dollar-mid","argv":["s/a$b/[&]/"],"stdin":{"text":"a$b\n"},"section":"dialect"}
+{"name":"dialect-d3-bre-star-group-start","argv":["s/\\(*a\\)/[&]/"],"stdin":{"text":"*a\n"},"section":"dialect"}
+{"name":"dialect-d3-bre-plus-start","argv":["s/\\+a/[&]/"],"stdin":{"text":"+a\n"},"section":"dialect"}
+{"name":"dialect-d3-bre-alt-empty","argv":["s/a\\|/[&]/"],"stdin":{"text":"b\n"},"section":"dialect"}
+{"name":"dialect-d3-class-bad-name","argv":["s/[[:foo:]]/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-escape-s","argv":["s/\\s/[&]/"],"stdin":{"text":"a b\n"},"section":"dialect"}
+{"name":"dialect-d3-escape-w","argv":["s/\\w\\W/[&]/"],"stdin":{"text":"a-\n"},"section":"dialect"}
+{"name":"dialect-d3-escape-S-in-bracket","argv":["s/[\\s]/[&]/"],"stdin":{"text":"s\\ \n"},"section":"dialect"}
+{"name":"dialect-d3-range-reversed","argv":["s/[b-a]/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-equiv-class","argv":["s/[[=a=]]/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-coll-elem","argv":["s/[[.a.]]/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-coll-bad","argv":["s/[[.ab.]]/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-interval-big","argv":["-E","s/a{32768}/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-interval-max","argv":["-E","s/a{32767}/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-backref-in-alt","argv":["-E","s/(a)|\\1/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-nul-in-bracket","argv":["s/[^a]/[&]/"],"stdin":{"base64":"AAo="},"section":"dialect"}
+{"name":"dialect-d3-dot-high","argv":["s/./[&]/"],"stdin":{"base64":"/wo="},"section":"dialect"}
+{"name":"dialect-d3-icase-class","argv":["s/[[:upper:]]/[&]/"],"stdin":{"text":"a\n"},"section":"dialect"}
+{"name":"dialect-d3-dollar-mid-ere","argv":["-E","s/a$b/[&]/"],"stdin":{"text":"a$b\n"},"section":"dialect"}
+{"name":"dialect-d3-caret-mid-ere","argv":["-E","s/a^b/[&]/"],"stdin":{"text":"a^b\n"},"section":"dialect"}
+{"name":"dialect-d3-icase-backref-ere-class","argv":["-E","s/([[:upper:]])\\1/X/I"],"stdin":{"text":"aA\n"},"section":"dialect"}
