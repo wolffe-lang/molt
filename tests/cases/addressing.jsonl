@@ -1,0 +1,9 @@
+{"name":"addressing-zero-re","argv":["0,/a/d"],"stdin":{"text":"a\nb\na\nc\n"},"section":"addressing"}
+{"name":"addressing-step","argv":["1~2d"],"stdin":{"text":"1\n2\n3\n4\n5\n"},"section":"addressing"}
+{"name":"addressing-step-zero","argv":["0~2d"],"stdin":{"text":"1\n2\n3\n4\n5\n"},"section":"addressing"}
+{"name":"addressing-plus","argv":["2,+1d"],"stdin":{"text":"1\n2\n3\n4\n5\n"},"section":"addressing"}
+{"name":"addressing-tilde","argv":["2,~4d"],"stdin":{"text":"1\n2\n3\n4\n5\n"},"section":"addressing"}
+{"name":"addressing-zero-bad","argv":["0,5d"],"stdin":{"text":"1\n"},"section":"addressing"}
+{"name":"addressing-zero-alone","argv":["0p"],"stdin":{"text":"1\n"},"section":"addressing"}
+{"name":"addressing-bang","argv":["-n","1!p"],"stdin":{"text":"1\n2\n"},"section":"addressing"}
+{"name":"addressing-bang-space","argv":["-n","1 ! p"],"stdin":{"text":"1\n2\n"},"section":"addressing"}
