@@ -6,3 +6,7 @@
   20e8daba) and oracle (GNU sed 4.10), the byte harness, scent's regex engine
   carried at bc3be25a with its identity check, and CI. `molt --help` and
   `molt --version` work; no sed command does yet.
+- The first light: `-n`, `-e`, `-E`/`-r`, `-i[SUFFIX]` and `-s`; `s` (flags `g`,
+  `p`, a number, `I`, `w`), `p` and `d`; line-number, `$` and regex addresses,
+  ranges and `!`; GNU sed's messages and statuses. `\1` to `\9` are refused
+  until the submatch code lands.
