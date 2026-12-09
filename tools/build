@@ -1,0 +1,52 @@
+#!/bin/sh
+# Adapted from wolffe-lang/scent bc3be25a tools/build (itself from aspen 476edee3); own code.
+# build — compile molt on one tier or both (lope's tools/build shape).
+#
+# The program is `src/molt.lu` (marked `//! member: false`) over the
+# modules under `src/`, with the manifest `src/wolf.pkg` beside it.
+#   tools/build [--native|--release|--all|--static]
+#   --native   the fast default backend  -> target/native/molt
+#   --release  LLVM with the mid-end on  -> target/release/molt
+#   --all      both (the default)
+#   --static   the release tier linked with `cc -static` (linux)
+#                                        -> target/static/molt
+#              the shape PAX runs (pax's tools/mkpelt, lope's
+#              tools/mkstatic): wolf has no `--static`, so a `cc` that
+#              adds the flag is put first on PATH for the link. Build it
+#              on a baseline x86-64 glibc (the CI runner's Ubuntu, or an Ubuntu
+#              container), never directly on a CachyOS host's newer glibc.
+# Every build denies warnings.
+set -eu
+MOLT_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+export MOLT_ROOT
+cd "$MOLT_ROOT"
+. tools/lib-toolchain.sh
+
+tiers="native release"
+case "${1:-}" in
+--native) tiers=native ;;
+--release) tiers=release ;;
+--all | "") ;;
+--static) tiers=static ;;
+*)
+    echo "build: unknown option $1" >&2
+    exit 2
+    ;;
+esac
+
+for tier in $tiers; do
+    mkdir -p "target/$tier"
+    if [ "$tier" = static ]; then
+        real=$(command -v cc)
+        mkdir -p target/static/bin
+        printf '#!/bin/sh\nexec %s -static "$@"\n' "$real" >target/static/bin/cc
+        chmod +x target/static/bin/cc
+        PATH="$MOLT_ROOT/target/static/bin:$PATH" \
+            "$WOLF" build --release --no-cache --deny-warnings src/molt.lu -o target/static/molt
+    elif [ "$tier" = release ]; then
+        "$WOLF" build --release --deny-warnings src/molt.lu -o "target/$tier/molt"
+    else
+        "$WOLF" build --deny-warnings src/molt.lu -o "target/$tier/molt"
+    fi
+    echo "build: target/$tier/molt"
+done

@@ -1,0 +1,7 @@
+// No dependency but wolf-std. Arguments as bytes, the environment and files.
+pkg {
+    name: "molt",
+    version: "0.1.0",
+    edition: "1",
+    capabilities: [env, fs],
+}
