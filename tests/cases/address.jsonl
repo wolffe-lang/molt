@@ -1,0 +1,4 @@
+{"name":"address-reverse-range","argv":["-n","2,1p"],"stdin":{"text":"1\n2\n3\n"},"section":"address"}
+{"name":"address-range-re-same-line","argv":["-n","/a/,/a/p"],"stdin":{"text":"a\nb\na\nc\n"},"section":"address"}
+{"name":"address-beyond","argv":["-n","5p"],"stdin":{"text":"1\n2\n"},"section":"address"}
+{"name":"address-one-re","argv":["1,/a/d"],"stdin":{"text":"a\nb\na\nc\n"},"section":"address"}
