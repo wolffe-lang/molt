@@ -1,0 +1,6 @@
+{"name":"branch-t-reset","argv":["s/a/A/;ta;s/$/ no/;b;:a;s/$/ yes/"],"stdin":{"text":"a\nb\n"},"section":"branch"}
+{"name":"branch-t-cycle","argv":["-n","1s/a/A/;2tz;p;d;:z;s/$/ T/p"],"stdin":{"text":"a\nb\n"},"section":"branch"}
+{"name":"branch-b-missing-label","argv":["b foo"],"stdin":{"text":"a\n"},"section":"branch"}
+{"name":"branch-label-empty","argv":[":"],"stdin":{"text":"a\n"},"section":"branch"}
+{"name":"branch-label-semicolon","argv":[":a;s/x//;ta"],"stdin":{"text":"axx\n"},"section":"branch"}
+{"name":"branch-label-dup","argv":["-e",":a","-e",":a"],"stdin":{"text":"a\n"},"section":"branch"}
