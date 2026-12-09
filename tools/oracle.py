@@ -143,17 +143,29 @@ def pinned_reference():
     return reference
 
 
+def load_cases(directory):
+    """Every case in directory/*.jsonl, by file name then line. A case's name names its scratch
+    directory and its diff file, so two names that differ only in case are refused too: macOS
+    folds them into one path."""
+    cases = [json.loads(line) for path in sorted(directory.glob('*.jsonl'))
+             for line in path.read_text().splitlines() if line.strip()]
+    seen = {}
+    for c in cases:
+        folded = c['name'].lower()
+        if folded in seen:
+            how = '' if seen[folded] == c['name'] else ', ignoring case'
+            refuse('two cases share the name %s%s' % (seen[folded], how))
+        seen[folded] = c['name']
+    return cases
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--bin', default='target/native/molt')
     ap.add_argument('--only')
     ap.add_argument('--field', action='store_true')
     a = ap.parse_args()
-    cases = [json.loads(line) for path in sorted((ROOT / 'tests' / 'cases').glob('*.jsonl'))
-             for line in path.read_text().splitlines() if line.strip()]
-    names = [c['name'] for c in cases]
-    if len(names) != len(set(names)):
-        refuse('two cases share a name')
+    cases = load_cases(ROOT / 'tests' / 'cases')
     selected = [c for c in cases if not a.only or fnmatch.fnmatchcase(c['name'], a.only)]
     out = ROOT / 'target' / 'oracle'
     shutil.rmtree(out, ignore_errors=True)
