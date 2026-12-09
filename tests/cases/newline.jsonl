@@ -1,0 +1,3 @@
+{"name":"newline-no-final-newline","argv":["p"],"stdin":{"text":"a"},"section":"newline"}
+{"name":"newline-no-final-newline-2","argv":["$!d"],"stdin":{"text":"a\nb"},"section":"newline"}
+{"name":"newline-null-data-line","argv":["s/b/X/"],"stdin":{"base64":"YQBiCg=="},"section":"newline"}
