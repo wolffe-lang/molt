@@ -83,6 +83,8 @@ def main():
         sig = subprocess.run(['gpg', '--batch', '--homedir', str(home), '--no-default-keyring', '--keyring',
                               str(tmp / 'keyring.gpg'), '--status-fd', '1', '--verify', str(tmp / 'sed.tar.xz.sig'),
                               str(tmp / 'sed.tar.xz')], capture_output=True)
+        # gpg may start an agent for this home; stop it, so none outlives the check.
+        subprocess.run(['gpgconf', '--homedir', str(home), '--kill', 'all'], capture_output=True)
         require(sig.returncode == 0 and ('[GNUPG:] VALIDSIG %s ' % PIN['signing_fingerprint']).encode() in sig.stdout,
                 'signature fingerprint')
         SOURCE.mkdir()
