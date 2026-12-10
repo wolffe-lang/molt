@@ -8,9 +8,9 @@ byte with GNU sed 4.10.
 The first light (`notes/first-light.md`): `-n`, `-e`, `-E` and `-r`, `-i`
 with an optional suffix, and `-s`; the commands `s` (flags `g`, `p`, a number,
 `I`, `w`), `p` and `d`; line-number, `$` and regex addresses, ranges and `!`.
-Messages and exit statuses are GNU sed's. Everything else GNU sed accepts is
-refused by name as not implemented yet, and so, for now, are `\1` to `\9` in
-a replacement; they will follow GNU's submatch choice (below).
+In a replacement, `&`, `\0` and `\1` to `\9` follow GNU's submatch choice
+(below). Messages and exit statuses are GNU sed's. Everything else GNU sed
+accepts is refused by name as not implemented yet.
 
 ## How it is checked
 
@@ -66,7 +66,14 @@ follows:
   written first.
 - An empty branch, as in `(|a)`, is tried after every branch with something
   in it.
-- An iteration that matches nothing is never taken.
+- A repeat with no upper bound, or with exactly one optional iteration past
+  its minimum (`*`, `+`, `?`, `{m,}`, `{m,m+1}`), is a loop. In a loop, an
+  iteration that matches nothing is taken only as the first one, and then it
+  ends the loop; iterations still owed to the minimum after the first are met
+  by empty matches that set no group.
+- Any other repeat (`{m}`, or two or more optional iterations past the
+  minimum) is that many copies of its operand, each optional one present when
+  it can be, even empty.
 - A group not entered in the last iteration keeps its earlier value.
 
 So `s/(a|ab)(c|bcd)(d*)/[\1][\2][\3]/` under `-E` gives `[a][bcd][]` on
@@ -75,7 +82,15 @@ So `s/(a|ab)(c|bcd)(d*)/[\1][\2][\3]/` under `-E` gives `[a][bcd][]` on
 `capture-cap2-alt-swap2` (branch order), `capture-alt-empty` and
 `capture-cap2-empty-mid` (empty branches last), `capture-iter-one` and
 `capture-cap2-empty-alt-star` (no empty iteration), `capture-iter-nested` and
-`capture-cap2-three-way` (no reset), and `capture-star-split` (greed).
+`capture-cap2-three-way` (no reset), `capture-star-split` (greed),
+`capture-interval-loop-owed` and `capture-star-owed-virtual` (owed iterations),
+`capture-interval-copies-empty` and `capture-interval-copies-zero` (copies),
+and `capture-empty-first-ends-loop` (an empty first iteration). The seeded
+corpus in `tests/cases/m1-captures.jsonl` checks the whole model; where it
+still parts from GNU sed is in `notes/first-light.md`.
+
+A match whose submatches take more than twenty million steps of that walk to
+find is refused with a message and status 4.
 
 ## GNU behaviours kept
 
