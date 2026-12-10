@@ -65,3 +65,7 @@
 {"name":"capture-empty-first-ends-loop","argv":["-E","s/a(a*|.*)*b*/[\\1]<&>/"],"stdin":{"text":"ab\n"},"section":"capture"}
 {"name":"capture-bre-interval-loop-owed","argv":["s/\\(a*\\)\\{2,3\\}/[\\1]<&>/"],"stdin":{"text":"a\n"},"section":"capture"}
 {"name":"capture-bre-empty-first-ends-loop","argv":["s/a\\(a*\\|.*\\)*b*/[\\1]<&>/"],"stdin":{"text":"ab\n"},"section":"capture"}
+{"name":"capture-nested-repeat-witness-1","argv":["-E","s/(a)?b((a+||b+)((b|b*|.*)+)){1,2}|b*a|/[\\1][\\2][\\3][\\4][\\5]<&>/"],"stdin":{"text":"babab\n"},"section":"capture"}
+{"name":"capture-nested-repeat-witness-2","argv":["-E","s/(.{2}|b*(b?|a|b)+|ba*)+/[\\1][\\2]<&>/"],"stdin":{"text":"a\n"},"section":"capture"}
+{"name":"capture-gnu-crash-1","argv":["-E","s/b*a+b*|(((a{0,2})?){2}(\\3)+)+\\4{1}|b{2}/[\\1][\\2][\\3][\\4]<&>/"],"stdin":{"text":"\na\nb\nab\nba\naab\nabba\nbabab\n"},"section":"capture"}
+{"name":"capture-gnu-crash-2","argv":["-E","s/a(.+)+(b*(a*|b?)*||(.|\\1+|)b+)/[\\1][\\2][\\3][\\4]<&>/"],"stdin":{"text":"\na\nb\nab\nba\naab\nabba\nbabab\n"},"section":"capture"}
