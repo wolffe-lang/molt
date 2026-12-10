@@ -198,6 +198,12 @@ pub fn captures_message(program: str) -> str {
     "{program}: the submatches of a match took more than {bound} steps to find; this is not supported yet"
 }
 
+/// The message for a match no path of the submatch model ends where the search
+/// ended (it can happen with a backreference under a repeat; status 4).
+pub fn submatch_path_message(program: str) -> str {
+    "{program}: no choice of submatches fits this match (a backreference under a repeat); this is not supported yet"
+}
+
 /// The state of one run: compiled regexes, range state, outputs.
 pub struct Run {
     prog: script.Program,
@@ -310,10 +316,17 @@ fn substitute(mut st: Run, s: script.Subst, mut ps: List[byte]) -> bool ! {fatal
             append_range(mut out, ps, copied, span.lo)
             var caps = List[int]()
             if groups {
-                caps = re.sed_captures(st.regexes[k], ps, 0, ps.len, span) else |_| {
-                    eprint(captures_message(st.program))
-                    st.status = 4
-                    return fatal
+                caps = re.sed_captures(st.regexes[k], ps, 0, ps.len, span) else |e| match e {
+                    steps => {
+                        eprint(captures_message(st.program))
+                        st.status = 4
+                        return fatal
+                    },
+                    none => {
+                        eprint(submatch_path_message(st.program))
+                        st.status = 4
+                        return fatal
+                    },
                 }
             }
             for piece in s.pieces {
