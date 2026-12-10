@@ -45,7 +45,7 @@ it.
 ### The model refined by a seeded corpus
 
 Before any submatch code was written, the model was checked against GNU sed
-on a seeded corpus (`tests/cases/m1-captures.jsonl`, below): 250 patterns,
+on a seeded corpus (now `tests/corpus/m1-captures.jsonl`, below): 250 patterns,
 each in BRE and ERE, on eight lines. It disagreed on 68 of 3,712 lines, every
 one of them a repeat whose operand can match the empty string, or a
 backreference under a repeat. That is the counterexample prediction 1 below
@@ -103,6 +103,15 @@ generator) is 250 patterns over `a`, `b` and `.` with groups, alternation
 BRE and ERE through `s/RE/[\1]...[\N]<&>/` (N the pattern's groups) on the
 eight lines empty, `a`, `b`, `ab`, `ba`, `aab`, `abba` and `babab`: 500
 cases.
+
+Decided before merging (prediction 8): the corpus is kept out of the gate, in
+`tests/corpus/`, until the model covers a repeat nested in a repeat; it is
+compared with `tools/oracle --field --cases tests/corpus`. The difference is
+published, not hidden: rule `nested-repeat-submatches` in
+`tests/divergences.json`, with two witness rows (`m1-cap-120-E`'s pattern on
+`babab`, and a pattern from a fresh seed on `a`), and in the README. The two
+patterns GNU sed crashed on are rows too, which require of molt a result or a
+named refusal.
 
 ## A deliberate break
 
