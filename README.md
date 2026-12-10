@@ -125,13 +125,14 @@ bytes of both programs on its rows.
   writes `tests/corpus/m1-captures.jsonl`), but its output is not gated until
   the model covers these cases; `tools/oracle --field --cases tests/corpus`
   compares it.
-- GNU sed 4.10 crashes on two patterns with a backreference under a repeat,
-  `s/b*a+b*|(((a{0,2})?){2}(\3)+)+\4{1}|b{2}/…/` and
-  `s/a(.+)+(b*(a*|b?)*||(.|\1+|)b+)/…/` under `-E`: a macOS build was killed
-  by signal 11 and by signal 10. molt must not crash there. The rows
-  `capture-gnu-crash-1` and `capture-gnu-crash-2` require a result or a named
-  refusal, and are reviewed once both programs' bytes are read on the pinned
-  Linux build.
+- `gnu-crashes`: GNU sed 4.10 fails on two patterns with a backreference under
+  a repeat, `s/b*a+b*|(((a{0,2})?){2}(\3)+)+\4{1}|b{2}/…/` and
+  `s/a(.+)+(b*(a*|b?)*||(.|\1+|)b+)/…/` under `-E`. The pinned Linux build is
+  killed by signal 11 on the first, and on the second prints bytes it never
+  wrote (NULs among fragments of the line); a macOS build was killed by signals
+  11 and 10. molt gives a result on both, which the rows `capture-gnu-crash-1`
+  and `capture-gnu-crash-2` hold exactly; for the second, GNU's side is not
+  compared.
 
 ## Building and testing
 

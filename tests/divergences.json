@@ -1,4 +1,31 @@
 {
+ "capture-gnu-crash-1": {
+  "case_sha256": "61bf519365bdbff2361345dda518bfb982be7ac72a386fdc281713fdf635717d",
+  "gnu": [
+   "",
+   "",
+   -11,
+   null
+  ],
+  "molt": [
+   "5b5d5b5d5b5d5b5d3c3e0a5b5d5b5d5b5d5b5d3c613e0a5b5d5b5d5b5d5b5d3c3e620a5b5d5b5d5b5d5b5d3c61623e0a5b5d5b5d5b5d5b5d3c62613e0a5b5d5b5d5b5d5b5d3c6161623e0a5b5d5b5d5b5d5b5d3c6162623e610a5b5d5b5d5b5d5b5d3c6261623e61620a",
+   "",
+   0,
+   null
+  ],
+  "rule": "gnu-crashes"
+ },
+ "capture-gnu-crash-2": {
+  "case_sha256": "cce93d2237a7a752a55054003bb5a828f8a97d0c0307b36105968864978f6316",
+  "gnu": null,
+  "molt": [
+   "0a610a620a5b625d5b5d5b5d5b5d3c61623e0a62610a5b61625d5b5d5b5d5b5d3c6161623e0a5b6262615d5b5d5b5d5b5d3c616262613e0a625b6261625d5b5d5b5d5b5d3c616261623e0a",
+   "",
+   0,
+   null
+  ],
+  "rule": "gnu-crashes"
+ },
  "capture-nested-repeat-witness-1": {
   "case_sha256": "48d19463087f7016d4265347c0d53ded8c32b09dc109c337c776149ced4026d9",
   "gnu": [
