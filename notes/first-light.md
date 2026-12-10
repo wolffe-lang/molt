@@ -42,6 +42,36 @@ gives `ab`, `c` and `d`. The runs fit this model:
 molt follows this model. Each of its parts has a row that turns red without
 it.
 
+### The model refined by a seeded corpus
+
+Before any submatch code was written, the model was checked against GNU sed
+on a seeded corpus (`tests/cases/m1-captures.jsonl`, below): 250 patterns,
+each in BRE and ERE, on eight lines. It disagreed on 68 of 3,712 lines, every
+one of them a repeat whose operand can match the empty string, or a
+backreference under a repeat. That is the counterexample prediction 1 below
+names, so the model was refined, by more black-box runs, before the code:
+
+6. A repeat is a loop when it has no upper bound or exactly one optional
+   iteration past its minimum (`*`, `+`, `?`, `{m,}`, `{m,m+1}`). In a loop,
+   an iteration that matches nothing is taken only as the first one, and then
+   it ends the loop; any later iteration that matches nothing is never taken.
+   Iterations still owed to the minimum after the first are met by empty
+   matches that set no group. So `(a*){2,}` and `(a*){2,3}` on `a` give `\1`
+   = `a`, and `a(a*|.*)*b*` on `ab` gives an empty `\1`, the `b` going to `b*`.
+7. Any other repeat (`{m}`, or two or more optional iterations past the
+   minimum) is that many copies of its operand, taken in order, each optional
+   one present when it can be, even empty, and an empty copy sets its groups.
+   So `(a*){2}` on `a` and `(b*){1,3}` on the `b` of `ba` give an empty `\1`.
+
+These replace rule 4 above where they differ. With them, every hand row and
+3,998 of the corpus's 4,000 lines agree. One pattern still differs on one
+line (`m1-cap-120`, a bounded loop around two nested loops, on `babab`), and
+three more seeded corpora read the same way: 99.6% to 99.9% of their lines
+agree, the rest all repeats nested in repeats. The corpus writes a
+backreference only to a group outside every repeat, and never under a repeat:
+GNU sed crashed on two seeded patterns of that shape, and its matches with
+them follow no rule measured so far.
+
 ## The empty-match rule
 
 Under `g`, the next search starts where the last match ended, and an empty
@@ -66,6 +96,13 @@ product of the addresses {none, `2`, `$`, `/b/`, `\%b%`, `/B/I`, `2,4`,
 `-E`), `s/b/[&]/p`}, BRE and ERE, five inputs (plain, no final newline, empty,
 one line, a NUL inside a line) and two option sets (none, `-n`), plus the `-i`
 form of each command on one input: about 2,000 cases.
+
+The capture corpus (`tools/m1-cases` writes it too, from its own seeded
+generator) is 250 patterns over `a`, `b` and `.` with groups, alternation
+(empty branches too), `*`, `+`, `?`, intervals and backreferences, each in
+BRE and ERE through `s/RE/[\1]...[\N]<&>/` (N the pattern's groups) on the
+eight lines empty, `a`, `b`, `ab`, `ba`, `aab`, `abba` and `babab`: 500
+cases.
 
 ## A deliberate break
 
@@ -99,3 +136,19 @@ pattern space. It is opened as a draft pull request and never merged;
    step.
 6. molt's own wolf in this build, everything under `src/` but the carried
    engine's files, stays under 1,500 lines.
+
+### Predictions added with the refined model
+
+Written before the submatch code, after the seeded corpus disagreed with
+rules 1 to 5 alone (prediction 1's counterexample, above).
+
+7. With rules 6 and 7, every `capture-*` row agrees, the seven rows that pin
+   the refinement included, and each of those seven is red under rules 1 to 5
+   alone.
+8. The capture corpus agrees on every case but `m1-cap-120-B` and
+   `m1-cap-120-E`, which differ on their `babab` line as the model does.
+   Whether they are refined further, published or left out is decided before
+   this work is merged; until then they stay red by name.
+9. Every row that needs a group reference turns green: 279 of the 280 rows
+   red before the submatch code, the last being the write-failure wording of
+   prediction 5. The generated slice agrees whole.
