@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""The first light's generated slice: addresses x commands x syntax x inputs x options,
-plus the -i form of each address and command; no stored answers (tools/oracle asks GNU sed).
+"""The first light's generated slices; no stored answers (tools/oracle asks GNU sed).
 
-    python3 -I tools/m1-cases            check tests/cases/m1-generated.jsonl and the floor
-    python3 -I tools/m1-cases --write    write it
+m1-generated.jsonl: addresses x commands x syntax x inputs x options, plus the -i form of
+each address and command.
+m1-captures.jsonl: seeded patterns with groups, alternation (empty branches too), the
+repeats * + ? and intervals, and backreferences, over the bytes a and b, each in BRE and
+ERE through s/RE/[\\1]...[\\N]<&>/ (N the pattern's groups) on eight lines in one run.
 
-Deterministic: the same tool writes the same bytes. The floor is the exact case count, so
-the slice never shrinks without this file saying so. Own code.
+    python3 -I tools/m1-cases            check both files and their floors
+    python3 -I tools/m1-cases --write    write them
+
+Deterministic: the same tool writes the same bytes on every Python (the seeded patterns
+come from this file's own generator, not the random module). Each floor is the exact case
+count, so a slice never shrinks without this file saying so. Own code.
 """
 import argparse
 import base64
@@ -17,6 +23,10 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEST = ROOT / 'tests' / 'cases' / 'm1-generated.jsonl'
 FLOOR = 1980
+CAPTURE_DEST = ROOT / 'tests' / 'cases' / 'm1-captures.jsonl'
+CAPTURE_PATTERNS = 250
+CAPTURE_FLOOR = 2 * CAPTURE_PATTERNS
+CAPTURE_LINES = ['', 'a', 'b', 'ab', 'ba', 'aab', 'abba', 'babab']
 
 ADDRESSES = [('all', ''), ('line2', '2'), ('last', '$'), ('re', '/b/'), ('re-pct', '\\%b%'), ('re-I', '/B/I'),
              ('lines2-4', '2,4'), ('re-to-last', '/b/,$'), ('line2-to-re', '2,/d/'), ('lines4-2', '4,2')]
@@ -50,23 +60,155 @@ def cases():
                            files={'in': payload(PLAIN)}, tree=True, section='m1-generated')
 
 
+class Seeded:
+    """splitmix64: the same numbers on every platform and Python."""
+
+    def __init__(self, seed):
+        self.state = seed
+
+    def below(self, n):
+        self.state = (self.state + 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
+        z = self.state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & 0xFFFFFFFFFFFFFFFF
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & 0xFFFFFFFFFFFFFFFF
+        return (z ^ (z >> 31)) % n
+
+
+class Pattern:
+    """One seeded pattern as a tree, written out in BRE and in ERE.
+
+    A backreference names a group outside every repeat, and is itself outside every
+    repeat: GNU sed 4.10 crashed on two seeded patterns with a backreference under a
+    repeat, and its matches with them follow no rule measured so far.
+    """
+
+    def __init__(self, rng):
+        self.rng = rng
+        self.groups = 0
+        self.closed = []
+        self.open = []
+        self.repeated = {}
+
+    def alternation(self, depth, under):
+        branches = [self.branch(depth, under)]
+        while len(branches) < 3 and self.rng.below(4) == 0:
+            branches.append(self.branch(depth, under))
+        return ('alt', branches)
+
+    def branch(self, depth, under):
+        if self.rng.below(8) == 0:
+            return ('cat', [])
+        return ('cat', [self.item(depth, under) for _ in range(1 + self.rng.below(max(1, 3 - depth)))])
+
+    def item(self, depth, under):
+        kind = self.rng.below(10)
+        atom = self.atom(depth, under or kind >= 4)
+        if kind < 4 or atom[0] == 'ref':
+            return atom
+        if kind == 4:
+            return ('rep', atom, 0, None)
+        if kind == 5:
+            return ('rep', atom, 1, None)
+        if kind == 6:
+            return ('rep', atom, 0, 1)
+        low = self.rng.below(3)
+        shape = self.rng.below(3)
+        if shape == 0:
+            return ('rep', atom, low, low)
+        if shape == 1:
+            return ('rep', atom, low, None)
+        return ('rep', atom, low, low + self.rng.below(3))
+
+    def atom(self, depth, under):
+        kind = self.rng.below(10)
+        if kind < 3 - depth and self.groups < 9:
+            self.groups += 1
+            k = self.groups
+            self.repeated[k] = under
+            self.open.append(k)
+            inner = self.alternation(depth + 1, under)
+            self.open.pop()
+            self.closed.append(k)
+            return ('group', k, inner)
+        refs = [k for k in self.closed if k not in self.open and not self.repeated[k]]
+        if kind == 4 and refs and not under:
+            return ('ref', refs[self.rng.below(len(refs))])
+        return ('lit', 'ab.'[self.rng.below(3)])
+
+
+def write(node, ere):
+    def op(text):
+        return text if ere else '\\' + text
+    kind = node[0]
+    if kind == 'alt':
+        return op('|').join(write(b, ere) for b in node[1])
+    if kind == 'cat':
+        return ''.join(write(x, ere) for x in node[1])
+    if kind == 'group':
+        return op('(') + write(node[2], ere) + op(')')
+    if kind == 'ref':
+        return '\\%d' % node[1]
+    if kind == 'lit':
+        return node[1]
+    inner = write(node[1], ere)
+    low, high = node[2], node[3]
+    if (low, high) == (0, None):
+        return inner + '*'
+    if (low, high) == (1, None):
+        return inner + op('+')
+    if (low, high) == (0, 1):
+        return inner + op('?')
+    body = '%d' % low if high == low else '%d,' % low if high is None else '%d,%d' % (low, high)
+    return inner + op('{') + body + ('}' if ere else '\\}')
+
+
+def capture_cases():
+    rng = Seeded(0x6D6F6C74)
+    made = 0
+    seen = set()
+    while made < CAPTURE_PATTERNS:
+        p = Pattern(rng)
+        tree = p.alternation(0, False)
+        if p.groups == 0:
+            continue
+        bre, ere = write(tree, False), write(tree, True)
+        if ere in seen:
+            continue
+        seen.add(ere)
+        made += 1
+        repl = ''.join('[\\%d]' % k for k in range(1, p.groups + 1)) + '<&>'
+        lines = ''.join(line + '\n' for line in CAPTURE_LINES)
+        for syntax, flags, text in (('B', [], bre), ('E', ['-E'], ere)):
+            yield dict(name='m1-cap-%03d-%s' % (made, syntax), argv=flags + ['s/%s/%s/' % (text, repl)],
+                       stdin={'text': lines}, section='m1-captures')
+
+
+def render(rows):
+    return ''.join(json.dumps(c, separators=(',', ':')) + '\n' for c in rows)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--write', action='store_true')
     a = ap.parse_args()
     rows = list(cases())
-    text = ''.join(json.dumps(c, separators=(',', ':')) + '\n' for c in rows)
-    names = [c['name'] for c in rows]
+    capture_rows = list(capture_cases())
+    names = [c['name'] for c in rows + capture_rows]
     if len(set(names)) != len(names):
         raise SystemExit('m1-cases: STOP two generated cases share a name')
-    if len(rows) != FLOOR:
-        raise SystemExit('m1-cases: STOP the case count is %d, the floor %d' % (len(rows), FLOOR))
-    if a.write:
-        DEST.write_text(text)
-    elif not DEST.is_file() or DEST.read_text() != text:
-        raise SystemExit('m1-cases: STOP %s is stale: run tools/m1-cases --write' % DEST.relative_to(ROOT))
+    for dest, made, floor in ((DEST, rows, FLOOR), (CAPTURE_DEST, capture_rows, CAPTURE_FLOOR)):
+        if len(made) != floor:
+            raise SystemExit('m1-cases: STOP %s has %d cases, the floor %d'
+                             % (dest.relative_to(ROOT), len(made), floor))
+        text = render(made)
+        if a.write:
+            dest.write_text(text)
+        elif not dest.is_file() or dest.read_text() != text:
+            raise SystemExit('m1-cases: STOP %s is stale: run tools/m1-cases --write' % dest.relative_to(ROOT))
     print('m1-cases: %d cases: %d addresses x %d commands x %d syntaxes x (%d inputs x %d option sets + -i)'
           % (len(rows), len(ADDRESSES), len(COMMANDS), len(SYNTAXES), len(INPUTS), len(OPTIONS)), flush=True)
+    print('m1-cases: %d capture cases: %d seeded patterns x %d syntaxes, %d lines each'
+          % (len(capture_rows), CAPTURE_PATTERNS, len(SYNTAXES), len(CAPTURE_LINES)), flush=True)
     return 0
 
 
