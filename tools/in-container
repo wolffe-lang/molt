@@ -4,8 +4,10 @@
 #
 #   tools/in-container COMMAND [ARG...]
 #
-# The image is localhost/molt-oracle (ci/oracle.Containerfile; ci/oracle-image
-# restores or builds it in CI). The container runs as the caller's uid and gid,
+# The image is localhost/molt-oracle (ci/oracle.Containerfile). When it is not
+# there, ci/oracle-image makes it: its locked inputs fetched by digest, then a
+# build with no network (exit 75 when no source gives an input). This script
+# builds nothing itself. The container runs as the caller's uid and gid,
 # so files it writes under the checkout stay the caller's, and GNU's configure
 # runs as CI runs it, never as root: podman maps the user with keep-id, docker
 # takes it as given. HOME is /tmp inside. $MOLT_ENGINE picks the engine
@@ -14,7 +16,7 @@ set -eu
 MOLT_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 engine=${MOLT_ENGINE:-podman}
 image=${MOLT_IMAGE:-localhost/molt-oracle}
-"$engine" image inspect "$image" >/dev/null 2>&1 || "$engine" build --build-arg "BUILD_CPUS=${MOLT_CPUS:-0}" -t "$image" -f "$MOLT_ROOT/ci/oracle.Containerfile" "$MOLT_ROOT/ci"
+"$engine" image inspect "$image" >/dev/null 2>&1 || MOLT_ENGINE="$engine" python3 -I "$MOLT_ROOT/ci/oracle-image"
 # target/ is made here, by the calling user, before the engine runs.
 mkdir -p "$MOLT_ROOT/target"
 user="--user $(id -u):$(id -g)"
