@@ -70,6 +70,33 @@ class Run(unittest.TestCase):
         self.assertEqual(out[1], "sed: couldn't open temporary file ./sedXXXXXX: Permission denied\n")
 
 
+class Cases(unittest.TestCase):
+    def pick(self, field, directory):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                return oracle.cases_dir(field, directory), out.getvalue()
+            except SystemExit as e:
+                return e.code, out.getvalue()
+
+    def test_the_gate_reads_tests_cases(self):
+        self.assertEqual(self.pick(False, None)[0], ROOT / 'tests' / 'cases')
+
+    def test_a_field_run_may_read_another_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.pick(True, tmp)[0], pathlib.Path(tmp))
+
+    def test_the_gate_refuses_another_directory(self):
+        code, out = self.pick(False, 'tests/corpus')
+        self.assertEqual(code, 2)
+        self.assertIn('oracle: REFUSED: --cases goes with --field: the gate reads tests/cases only', out)
+
+    def test_a_missing_directory_is_refused(self):
+        code, out = self.pick(True, 'tests/nowhere')
+        self.assertEqual(code, 2)
+        self.assertIn('oracle: REFUSED: no case directory tests/nowhere', out)
+
+
 class Load(unittest.TestCase):
     def load(self, files):
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,7 +127,8 @@ class Load(unittest.TestCase):
 
 if __name__ == '__main__':
     suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(Run),
-                                unittest.defaultTestLoader.loadTestsFromTestCase(Load)])
+                                unittest.defaultTestLoader.loadTestsFromTestCase(Load),
+                                unittest.defaultTestLoader.loadTestsFromTestCase(Cases)])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     print(('PASS' if result.wasSuccessful() else 'FAIL') + ' oracle-harness')
     raise SystemExit(not result.wasSuccessful())
