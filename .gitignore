@@ -3,3 +3,4 @@ target/
 .oracle/
 __pycache__/
 .lu-cache/
+ci/inputs/
