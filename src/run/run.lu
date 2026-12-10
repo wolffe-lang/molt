@@ -509,6 +509,9 @@ pub fn stream_file(mut st: Run, name: List[byte], out: int) -> bool {
             cycle(mut st, line, newline, line_no, last, out) else |_| { break }
         }
     }
+    // Closed here, before the caller renames over the file: GNU sed closes each
+    // input first, so its inode is free for the next file's temporary one.
+    close_current(mut r)
     if r.status > st.status { st.status = r.status }
     st.status != 4
 }
