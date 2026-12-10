@@ -22,8 +22,9 @@ six random characters after `/sed` are masked.
 tests/divergences.json holds published differences: {name: {rule, case_sha256, gnu, molt}},
 each outcome as [stdout hex, stderr text, status, tree]. A case agrees, is reviewed (its
 outcomes equal the entry exactly), or differs; a review whose case or outcome moved is
-stale. An entry's gnu may be null where GNU sed crashes or prints memory it never wrote:
-GNU's outcome is then not compared, and molt's must still equal the entry exactly. Exit 1 on any difference or stale review. The gate runs in the pinned container
+stale. Under the rule gnu-crashes alone, an entry's gnu may be null, where GNU sed crashes
+or prints memory it never wrote: GNU's outcome is then not compared, and molt's must still
+equal the entry exactly. A null gnu under any other rule is refused before any case runs. Exit 1 on any difference or stale review. The gate runs in the pinned container
 against .oracle/sed, and refuses to compare any case while molt-oracle.toml's
 binary_sha256 is empty or .oracle/sed is not that binary. --field compares with a local
 GNU sed (`gsed`, or $MOLT_FIELD_SED) and never gates; only it may read another case
@@ -161,6 +162,14 @@ def load_cases(directory):
     return cases
 
 
+def check_reviews(reviews):
+    """Refuse a review that leaves GNU's side uncompared under any rule but gnu-crashes."""
+    for name, review in reviews.items():
+        if 'gnu' in review and review['gnu'] is None and review.get('rule') != 'gnu-crashes':
+            refuse("the review of %s leaves GNU's side uncompared under %s; only gnu-crashes may"
+                   % (name, review.get('rule')))
+
+
 def verdict(review, case_sha, gnu, molt):
     """agree, reviewed, differ or stale-review, for one case's two outcomes and its review."""
     if gnu == molt:
@@ -210,6 +219,7 @@ def main():
     else:
         reference = pinned_reference()
     reviews = json.loads((ROOT / 'tests' / 'divergences.json').read_text())
+    check_reviews(reviews)
     print('oracle: %s %s against %s, %d cases' % ('FIELD (non-gating)' if a.field else 'GATE', ours, reference,
                                                   len(selected)), flush=True)
     for case in selected:
