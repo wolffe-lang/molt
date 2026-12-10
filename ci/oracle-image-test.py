@@ -67,7 +67,7 @@ class OracleImage(unittest.TestCase):
     def run_image(self, mode='ok', engine=None):
         env = dict(PATH=str(self.dir / 'bin') + ':/usr/bin:/bin', FAKE_LOG=str(self.log), FAKE_MODE=mode,
                    ORACLE_INPUTS_LIBRARIAN=NOWHERE, ORACLE_INPUTS_ARCHIVE=NOWHERE, ORACLE_INPUTS_PAUSE='0',
-                   ORACLE_INPUTS_BUDGET='30')
+                   ORACLE_INPUTS_BUDGET='30', ORACLE_INPUTS_FILE_SECONDS='2')
         if engine:
             env['MOLT_ENGINE'] = engine
         p = subprocess.run(['python3', '-I', str(self.root / 'ci/oracle-image'), '--cache', str(self.cache)],
