@@ -7,4 +7,8 @@ fn main() {
         run.unsupported_message("sed") ==
             "sed: a pattern space holding every byte value, under a regex with a backreference, is not supported yet",
     )
+    assert(
+        run.captures_message("sed") ==
+            "sed: the submatches of a match took more than 20000000 steps to find; this is not supported yet",
+    )
 }
