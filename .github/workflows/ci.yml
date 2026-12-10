@@ -90,7 +90,7 @@ jobs:
       - run: python3 -I ci/tiers-test.py
       - name: the toolchain fetch retried through any error (ci/fetch-retry-test.py)
         run: python3 -I ci/fetch-retry-test.py
-      - run: python3 -I ci/apt-retry-test.py
+      - run: python3 -I ci/oracle-inputs-test.py
       - run: python3 -I ci/oracle-image-test.py
       - run: python3 -I ci/oracle-pin-test.py
       - run: python3 -I tools/check-public-text --self-test
@@ -98,8 +98,8 @@ jobs:
     needs: plan
     if: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) && (contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'linux')) }}
     runs-on: ubuntu-24.04
-    # The image step's 125 minutes, plus 60 for staging, the gate and the uploads.
-    timeout-minutes: 185
+    # The image step's 45 minutes, plus 60 for staging, the gate and the uploads.
+    timeout-minutes: 105
     env:
       MOLT_ENGINE: docker
     steps:
@@ -109,20 +109,31 @@ jobs:
         with:
           path: .wolf-bin
           key: molt-linux-toolchain-${{ hashFiles('wolf-toolchain.toml', 'tools/fetch-toolchain') }}
-      # The image is cached by its recipe; a restored image is still verified by the
-      # staging step below (molt-oracle.toml's glibc_line and version line).
+      # The image is cached by its recipe, its inputs lock and its builder; a restored
+      # image is still verified by the staging step below (molt-oracle.toml's
+      # glibc_line and version line).
       - name: Restore the oracle image
         id: image-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/oracle-image
-          key: molt-oracle-image-${{ hashFiles('ci/oracle.Containerfile', 'ci/bootstrap/*', 'ci/apt-retry') }}
-      # Worst case of the fetch ladder in ci/oracle.Containerfile: 6600 s (110 min),
-      # plus 12.5 min for the base image, the local install, the layer export and
-      # the image save, so an exhausted ladder ends in its FETCH-FAILURE exit 75
-      # before this timeout. ci/oracle-image-test.py holds the two together.
-      - name: Restore or build the dated snapshot oracle image (package fetch)
-        timeout-minutes: 125
+          key: molt-oracle-image-${{ hashFiles('ci/oracle.Containerfile', 'ci/oracle-inputs.lock', 'ci/oracle-image') }}
+      # Only a build needs the inputs: every .deb the image installs, by the lock's
+      # digest, from this cache or else the archive's pool, Launchpad's librarian or
+      # the snapshot archive.
+      - name: Restore the oracle image's inputs
+        id: inputs-cache
+        if: ${{ steps.image-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ci/inputs
+          key: molt-oracle-inputs-${{ hashFiles('ci/oracle-inputs.lock') }}
+      # The inputs' fetch is bounded at 30 minutes (ci/oracle-inputs) and ends in
+      # FETCH-FAILURE, exit 75, when no source gives a file; the build after it has no
+      # network. 45 minutes covers both; ci/oracle-image-test.py holds them together.
+      - name: Restore or build the oracle image (its inputs fetched by digest, no network)
+        id: image
+        timeout-minutes: 45
         run: python3 -I ci/oracle-image --cache "$RUNNER_TEMP/oracle-image"
       - name: Save the oracle image for later runs
         if: ${{ steps.image-cache.outputs.cache-hit != 'true' }}
@@ -130,24 +141,37 @@ jobs:
         with:
           path: ${{ runner.temp }}/oracle-image
           key: ${{ steps.image-cache.outputs.cache-primary-key }}
+      # A completed set (sources.txt is written only then) is kept even when the build
+      # that follows fails, so the next try fetches nothing.
+      - name: Save the oracle image's inputs for later runs
+        if: ${{ !cancelled() && steps.image-cache.outputs.cache-hit != 'true' && steps.inputs-cache.outputs.cache-hit != 'true' && hashFiles('ci/inputs/sources.txt') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ci/inputs
+          key: molt-oracle-inputs-${{ hashFiles('ci/oracle-inputs.lock') }}
+      # No step below runs the container unless the image step made the image: with
+      # none, tools/in-container would make it again, one more fetch per step.
       - name: Stage digest-pinned toolchain and oracle
+        if: ${{ steps.image.outcome == 'success' }}
         run: tools/in-container bash -c 'tools/fetch-toolchain && tools/fetch-oracle'
       - name: The vendored regex engine against its scent commit
+        if: ${{ steps.image.outcome == 'success' }}
         run: tools/in-container python3 -I tools/check-vendor --upstream
       - name: Format and both compiler tiers
+        if: ${{ steps.image.outcome == 'success' }}
         run: tools/in-container bash -c 'tools/check-fmt && tools/build --all'
       - name: Checked tests with explicit native-fallback reruns, native and lupin
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: tools/in-container tools/check-test
       - name: GNU oracle, native
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: tools/in-container tools/oracle --bin target/native/molt
       - name: GNU oracle, release
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: tools/in-container tools/oracle --bin target/release/molt
       # After both comparisons, whatever came before: no run compares against another binary.
       - name: The staged oracle is the pinned binary
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: tools/in-container python3 -I tools/fetch-oracle.py --verify
       - name: Retain the oracle's identity, byte diffs and unit rows
         if: ${{ !cancelled() }}
