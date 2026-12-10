@@ -164,7 +164,7 @@ jobs:
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: tools/in-container tools/check-test
       - name: GNU oracle, native
-        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         run: tools/in-container tools/oracle --bin target/native/molt
       - name: GNU oracle, release
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
