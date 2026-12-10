@@ -8,5 +8,6 @@
   `molt --version` work; no sed command does yet.
 - The first light: `-n`, `-e`, `-E`/`-r`, `-i[SUFFIX]` and `-s`; `s` (flags `g`,
   `p`, a number, `I`, `w`), `p` and `d`; line-number, `$` and regex addresses,
-  ranges and `!`; GNU sed's messages and statuses. `\1` to `\9` are refused
-  until the submatch code lands.
+  ranges and `!`; GNU sed's messages and statuses.
+- `\1` to `\9` in a replacement, by GNU sed's submatch choice as measured
+  (README, "How molt picks submatches").
