@@ -356,14 +356,21 @@ fn cap_walk(
     found
 }
 
+/// The submatch walk passed its step bound, or found no path of the model
+/// that ends where the search's match ends.
+pub error CaptureErrors = {steps, none}
+
 /// The submatches of the match `span` in the window lo..hi: twenty slots,
 /// start and end of \0 to \9, -1 for a group the path leaves unset. `steps`
 /// when the walk passes CAP_STEPS; `none` when no path of the model ends at
 /// the search's end (with a backreference the two may part).
-pub fn sed_captures(r: SedRegex, bytes: List[byte], lo: int, hi: int, span: Span) -> List[int] ! {
-    steps,
-    none,
-} {
+pub fn sed_captures(
+    r: SedRegex,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    span: Span,
+) -> List[int] ! CaptureErrors {
     var regs = List[int]()
     var i = 0
     while i < CAP_LOOPS + 2 * r.captures.loops {
