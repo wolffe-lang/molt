@@ -58,3 +58,10 @@
 {"name":"capture-cap2-prefer-longer-first","argv":["-E","s/(a|ab)(c|bcd|bc)(d*)/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"abcd\n"},"section":"capture"}
 {"name":"capture-cap2-bracket-alt","argv":["-E","s/([ab]|ab)(b?)/[\\1][\\2]<&>/"],"stdin":{"text":"ab\n"},"section":"capture"}
 {"name":"capture-cap2-bre-alt-swap","argv":["s/\\(a\\|ab\\)\\(bcd\\|c\\)\\(d*\\)/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"abcd\n"},"section":"capture"}
+{"name":"capture-interval-loop-owed","argv":["-E","s/(a*){2,3}/[\\1]<&>/"],"stdin":{"text":"a\n"},"section":"capture"}
+{"name":"capture-interval-copies-empty","argv":["-E","s/(b*){1,3}/[\\1]<&>/"],"stdin":{"text":"ba\n"},"section":"capture"}
+{"name":"capture-interval-copies-zero","argv":["-E","s/(a?){0,2}/[\\1]<&>/"],"stdin":{"text":"a\n"},"section":"capture"}
+{"name":"capture-star-owed-virtual","argv":["-E","s/(a*){2,}/[\\1]<&>/"],"stdin":{"text":"a\n"},"section":"capture"}
+{"name":"capture-empty-first-ends-loop","argv":["-E","s/a(a*|.*)*b*/[\\1]<&>/"],"stdin":{"text":"ab\n"},"section":"capture"}
+{"name":"capture-bre-interval-loop-owed","argv":["s/\\(a*\\)\\{2,3\\}/[\\1]<&>/"],"stdin":{"text":"a\n"},"section":"capture"}
+{"name":"capture-bre-empty-first-ends-loop","argv":["s/a\\(a*\\|.*\\)*b*/[\\1]<&>/"],"stdin":{"text":"ab\n"},"section":"capture"}
