@@ -13,12 +13,27 @@ pub struct Out {
     fd: int,
     buf: List[byte],
     missing: bool,
+    /// A temporary -i file's name, as GNU's write-failure message gives it;
+    /// "" for the standard streams and w files.
+    name: str,
+    /// Whether a temporary file's buffer is set up (after its first write).
+    buffered: bool,
+    /// The size of the write that failed, which GNU's message counts in items.
+    failed: int,
 }
 
 /// An output on descriptor `fd`, nothing buffered yet.
 pub fn out_new(fd: int) -> Out {
-    Out { fd: fd, buf: List[byte](), missing: false }
+    Out { fd: fd, buf: List[byte](), missing: false, name: "", buffered: false, failed: 0 }
 }
+
+/// A temporary -i file on descriptor `fd`, named `name` in messages.
+pub fn out_file(fd: int, name: str) -> Out {
+    Out { fd: fd, buf: List[byte](), missing: false, name: name, buffered: false, failed: 0 }
+}
+
+// A temporary file's buffer, in bytes.
+const FILE_BUFFER: int = 4096
 
 /// Write what is buffered; `io` when the write fails.
 pub fn flush(mut o: Out) -> () ! {io} {
@@ -27,17 +42,56 @@ pub fn flush(mut o: Out) -> () ! {io} {
     o.buf = List[byte]()
 }
 
-/// Write bytes lo..hi as one line, with its newline when it had one.
-pub fn put(mut o: Out, bytes: List[byte], lo: int, hi: int, newline: bool) -> () ! {io} {
-    if o.missing { (mut o.buf).push(10 as byte) }
+// One write of bytes lo..hi. To a temporary -i file it goes as the C library
+// takes a write to a file, which decides which write fails first and so GNU's
+// message (measured on the -i write-failure rows): the first write finds no
+// buffer; a write that does not fit fills the 4096-byte buffer, writes it, writes
+// whole buffers of the rest directly and keeps the remainder.
+fn item(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
+    let space = if o.buffered then FILE_BUFFER - o.buf.len else 0
+    if o.name == "" || hi - lo <= space {
+        var i = lo
+        while i < hi {
+            (mut o.buf).push(bytes[i])
+            i += 1
+        }
+        return
+    }
+    o.failed = hi - lo
+    let fill = lo + space
     var i = lo
+    while i < fill {
+        (mut o.buf).push(bytes[i])
+        i += 1
+    }
+    flush(mut o)?
+    o.buffered = true
+    let rest = hi - fill
+    let direct = fill + rest - rest % FILE_BUFFER
+    if direct > fill {
+        var chunk = List[byte]()
+        i = fill
+        while i < direct {
+            (mut chunk).push(bytes[i])
+            i += 1
+        }
+        fs_write_chunk(o.fd, chunk) else |_| { return io }
+    }
+    i = direct
     while i < hi {
         (mut o.buf).push(bytes[i])
         i += 1
     }
-    if newline { (mut o.buf).push(10 as byte) }
+}
+
+/// Write bytes lo..hi as one line, with its newline when it had one.
+pub fn put(mut o: Out, bytes: List[byte], lo: int, hi: int, newline: bool) -> () ! {io} {
+    let nl = [10 as byte]
+    if o.missing { item(mut o, nl, 0, 1)? }
+    item(mut o, bytes, lo, hi)?
+    if newline { item(mut o, nl, 0, 1)? }
     o.missing = !newline
-    if o.buf.len >= 65536 { flush(mut o)? }
+    if o.name == "" && o.buf.len >= 65536 { flush(mut o)? }
 }
 
 /// The input files read as one stream of lines, or, with `separate`, as one
@@ -356,7 +410,14 @@ fn substitute(mut st: Run, s: script.Subst, mut ps: List[byte]) -> bool ! {fatal
 
 fn write_out(mut st: Run, index: int, ps: List[byte], newline: bool) -> () ! {fatal} {
     put(mut st.outs[index], ps, 0, ps.len, newline) else |_| {
-        eprint("{st.program}: couldn't write to the output: {os_error_text(os_error())}")
+        let reason = os_error_text(os_error())
+        let name = st.outs[index].name
+        if name == "" {
+            eprint("{st.program}: couldn't write to the output: {reason}")
+        } else {
+            let items = st.outs[index].failed
+            eprint("{st.program}: couldn't write {items} items to {name}: {reason}")
+        }
         st.status = 4
         return fatal
     }

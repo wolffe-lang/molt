@@ -99,11 +99,17 @@ pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
         }
         fs_set_owner_fd(fd, info[6], info[7]) else |_| {}
         fs_set_mode_fd(fd, info[4] & 4095) else |_| {}
-        (mut st.outs).push(run.out_new(fd))
+        (mut st.outs).push(run.out_file(fd, temp))
         let out = st.outs.len - 1
         let streamed = run.stream_file(mut st, name, out)
-        // GNU's wording for a failed flush of the temporary file (measured);
-        // where a single large write fails first, GNU's message differs.
+        if !streamed {
+            // A write that failed has been reported; nothing more is written.
+            st.outs[out].buf = List[byte]()
+            fs_close(fd) else |_| {}
+            give_up(mut st, temp)
+            return
+        }
+        // GNU's wording for a failed last flush of the temporary file (measured).
         run.flush(mut st.outs[out]) else |_| {
             eprint("{st.program}: couldn't flush <unknown>: {reason()}")
             st.outs[out].buf = List[byte]()
@@ -112,10 +118,6 @@ pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
             return
         }
         fs_close(fd) else |_| {}
-        if !streamed {
-            give_up(mut st, temp)
-            return
-        }
         if suffix_text != "" {
             let backup = backup_name(path, suffix_text)
             fs_rename(path, backup) else |_| {
