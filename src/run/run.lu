@@ -365,6 +365,7 @@ fn substitute(mut st: Run, s: script.Subst, mut ps: List[byte]) -> bool ! {fatal
             from = span.lo + 1
             continue
         }
+        if s.global && span.lo == span.hi && span.lo == ps.len { break }
         count += 1
         if count >= s.nth {
             append_range(mut out, ps, copied, span.lo)
