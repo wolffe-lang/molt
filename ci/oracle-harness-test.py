@@ -121,6 +121,29 @@ class Verdict(unittest.TestCase):
         self.assertEqual(oracle.verdict(None, 'c', self.GNU, self.MOLT), 'differ')
 
 
+class Reviews(unittest.TestCase):
+    def check(self, reviews):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                return oracle.check_reviews(reviews), out.getvalue()
+            except SystemExit as e:
+                return e.code, out.getvalue()
+
+    def test_a_null_gnu_side_is_allowed_under_gnu_crashes(self):
+        code, _ = self.check({'c': dict(rule='gnu-crashes', case_sha256='s', gnu=None, molt=['', '', 0, None])})
+        self.assertIsNone(code)
+
+    def test_a_null_gnu_side_is_refused_under_any_other_rule(self):
+        code, out = self.check({'c': dict(rule='usage-body', case_sha256='s', gnu=None, molt=['', '', 0, None])})
+        self.assertEqual(code, 2)
+        self.assertIn("oracle: REFUSED: the review of c leaves GNU's side uncompared under usage-body; only gnu-crashes may", out)
+
+    def test_exact_reviews_pass_under_any_rule(self):
+        code, _ = self.check({'c': dict(rule='usage-body', case_sha256='s', gnu=['', '', 1, None], molt=['', '', 0, None])})
+        self.assertIsNone(code)
+
+
 class Load(unittest.TestCase):
     def load(self, files):
         with tempfile.TemporaryDirectory() as tmp:
@@ -153,7 +176,8 @@ if __name__ == '__main__':
     suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(Run),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Load),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Cases),
-                                unittest.defaultTestLoader.loadTestsFromTestCase(Verdict)])
+                                unittest.defaultTestLoader.loadTestsFromTestCase(Verdict),
+                                unittest.defaultTestLoader.loadTestsFromTestCase(Reviews)])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     print(('PASS' if result.wasSuccessful() else 'FAIL') + ' oracle-harness')
     raise SystemExit(not result.wasSuccessful())
