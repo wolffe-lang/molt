@@ -21,6 +21,8 @@ pub struct SedRegex {
     pattern: List[byte],
     extended: bool,
     icase: bool,
+    /// The program the submatch walk runs (sed_captures.lu).
+    captures: SedCaptures,
 }
 
 /// One SedRegex's scratch, and its compile for another terminator.
@@ -77,6 +79,7 @@ pub fn sed_compile(pat: List[byte], extended: bool, icase: bool, mut d: Diagnost
         pattern: copy pat,
         extended: extended,
         icase: icase,
+        captures: cap_compile(parsed, icase),
     }
 }
 

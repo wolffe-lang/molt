@@ -1,0 +1,406 @@
+// molt's own file in the carried engine's module: the submatches of a sed
+// match, as GNU sed 4.10 picks them (notes/first-light.md, "How GNU sed 4.10
+// picks submatches"). The search finds the whole match (leftmost, then
+// longest); this walk then takes the first path, in priority order, from its
+// start to its end, and reads the groups off that path:
+// - an alternation tries its branches in written order, empty branches last;
+// - a group is set when it closes, and keeps its value when a later iteration
+//   does not enter it;
+// - a repeat with no upper bound, or with exactly one optional iteration past
+//   its minimum, is a loop: an iteration that matches nothing is taken only as
+//   the first one, and ends the loop; iterations still owed to the minimum
+//   after the first are met by empty matches that set no group;
+// - any other repeat is that many copies of its operand in order, each
+//   optional one present when it can be, even empty.
+// The program is compiled from the carried parser's tree, never from the
+// carried compiler's program, so no carried byte changes.
+
+const CAP_OPEN: int = 30
+
+const CAP_CLOSE: int = 31
+
+const CAP_LOOP_INIT: int = 32
+
+const CAP_LOOP: int = 33
+
+const CAP_LOOP_END: int = 34
+
+const CAP_ACCEPT: int = 35
+
+/// The walk gives up past this many steps (the message names the bound).
+pub const CAP_STEPS: int = 20000000
+
+// Registers: \0-\9 as start/end pairs (0-19), each group's open position
+// (20-29), then each loop's iteration count and iteration start.
+const CAP_OPENS: int = 20
+
+const CAP_LOOPS: int = 30
+
+struct CapInst {
+    op: int,
+    x: int,
+    y: int,
+    z: int,
+    arg: int,
+    lower: int,
+    upper: int,
+}
+
+/// One sed regex compiled for the submatch walk.
+pub struct SedCaptures {
+    prog: List[CapInst],
+    start: int,
+    accept: int,
+    classes: List[bool],
+    loops: int,
+    icase: bool,
+}
+
+struct CapState {
+    regs: List[int],
+    trail: List[int],
+    frames: List[int],
+    steps: int,
+}
+
+fn cap_emit(mut c: SedCaptures, op: int, x: int, y: int, arg: int, lower: int, upper: int) -> int {
+    (mut c.prog).push(CapInst { op: op, x: x, y: y, z: 0, arg: arg, lower: lower, upper: upper })
+    c.prog.len - 1
+}
+
+// The members of a chain of one binary node kind (the parser nests a
+// concatenation and an alternation to the left), in written order.
+fn cap_chain(p: Parser, n: int, op: int) -> List[int] {
+    var backwards = List[int]()
+    var at = n
+    while p.nodes[at].op == op {
+        (mut backwards).push(p.nodes[at].b)
+        at = p.nodes[at].a
+    }
+    (mut backwards).push(at)
+    var items = List[int]()
+    var i = backwards.len - 1
+    while i >= 0 {
+        (mut items).push(backwards[i])
+        i -= 1
+    }
+    items
+}
+
+// Emit node n, to continue at next; its first instruction.
+fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
+    let node = copy p.nodes[n]
+    if node.op == EMPTY_NODE { return next }
+    if node.op == CAT_NODE {
+        let items = cap_chain(p, n, CAT_NODE)
+        var at = next
+        var i = items.len - 1
+        while i >= 0 {
+            at = cap_node(mut c, p, items[i], at)
+            i -= 1
+        }
+        return at
+    }
+    if node.op == ALT_NODE {
+        let branches = cap_chain(p, n, ALT_NODE)
+        var order = List[int]()
+        for b in branches {
+            if p.nodes[b].op != EMPTY_NODE { (mut order).push(b) }
+        }
+        for b in branches {
+            if p.nodes[b].op == EMPTY_NODE { (mut order).push(b) }
+        }
+        var at = cap_node(mut c, p, order[order.len - 1], next)
+        var i = order.len - 2
+        while i >= 0 {
+            let first = cap_node(mut c, p, order[i], next)
+            at = cap_emit(mut c, SPLIT, first, at, 0, 0, 0)
+            i -= 1
+        }
+        return at
+    }
+    if node.op == GROUP_NODE {
+        if node.arg > 9 { return cap_node(mut c, p, node.a, next) }
+        let close = cap_emit(mut c, CAP_CLOSE, next, 0, node.arg, 0, 0)
+        let body = cap_node(mut c, p, node.a, close)
+        return cap_emit(mut c, CAP_OPEN, body, 0, node.arg, 0, 0)
+    }
+    if node.op == REPEAT_NODE {
+        if node.upper < 0 || node.upper - node.lower == 1 {
+            let j = c.loops
+            c.loops += 1
+            let head = cap_emit(mut c, CAP_LOOP, 0, next, j, node.lower, node.upper)
+            let tail = cap_emit(mut c, CAP_LOOP_END, head, next, j, node.lower, node.upper)
+            let body = cap_node(mut c, p, node.a, tail)
+            c.prog[head].x = body
+            c.prog[head].z = tail
+            return cap_emit(mut c, CAP_LOOP_INIT, head, 0, j, 0, 0)
+        }
+        var at = next
+        var k = node.upper
+        while k > node.lower {
+            let body = cap_node(mut c, p, node.a, at)
+            at = cap_emit(mut c, SPLIT, body, next, 0, 0, 0)
+            k -= 1
+        }
+        k = node.lower
+        while k > 0 {
+            at = cap_node(mut c, p, node.a, at)
+            k -= 1
+        }
+        return at
+    }
+    cap_emit(mut c, node.op, next, 0, node.arg, 0, 0)
+}
+
+/// Compile a parsed sed regex for the submatch walk.
+fn cap_compile(p: Parser, icase: bool) -> SedCaptures {
+    var c = SedCaptures {
+        prog: List[CapInst](),
+        start: 0,
+        accept: 0,
+        classes: copy p.classes,
+        loops: 0,
+        icase: icase,
+    }
+    let accept = cap_emit(mut c, CAP_ACCEPT, 0, 0, 0, 0, 0)
+    let start = cap_node(mut c, p, p.frames[0].alt, accept)
+    c.accept = accept
+    c.start = start
+    c
+}
+
+fn cap_set(mut st: CapState, index: int, value: int) {
+    (mut st.trail).push(index)
+    (mut st.trail).push(st.regs[index])
+    st.regs[index] = value
+}
+
+fn cap_byte(c: SedCaptures, inst: CapInst, b: int) -> bool {
+    if inst.op == ANY { return true }
+    if inst.op == CLASS { return c.classes[inst.arg * 256 + b] }
+    if c.icase then ascii_fold(b) == ascii_fold(inst.arg) else b == inst.arg
+}
+
+// Whether the loop body from pc can match nothing at pos and reach tail, with
+// the registers as they are (a copy: nothing it sets is kept).
+fn cap_empty(
+    c: SedCaptures,
+    re: Regex,
+    mut st: CapState,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    pc: int,
+    tail: int,
+    pos: int,
+) -> bool ! {steps} {
+    var inner = CapState {
+        regs: copy st.regs,
+        trail: List[int](),
+        frames: List[int](),
+        steps: st.steps,
+    }
+    let found = cap_walk(c, re, mut inner, bytes, lo, hi, pc, pos, tail, pos, false) else {
+        st.steps = inner.steps
+        return steps
+    }
+    st.steps = inner.steps
+    found
+}
+
+// The first path in priority order from (pc, pos) to (target, target_pos).
+// It consumes no byte when consume is false. On success the registers hold
+// that path's values; on failure they are as they were.
+fn cap_walk(
+    c: SedCaptures,
+    re: Regex,
+    mut st: CapState,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    start_pc: int,
+    start_pos: int,
+    target: int,
+    target_pos: int,
+    consume: bool,
+) -> bool ! {steps} {
+    let base = st.frames.len
+    let base_trail = st.trail.len
+    var pc = start_pc
+    var pos = start_pos
+    var found = false
+    while true {
+        st.steps += 1
+        if st.steps > CAP_STEPS { return steps }
+        var ok = false
+        if pc == target {
+            if pos == target_pos {
+                found = true
+                break
+            }
+        } else {
+            let inst = copy c.prog[pc]
+            let op = inst.op
+            if op == CHAR || op == CLASS || op == ANY {
+                if consume && pos < hi && cap_byte(c, inst, bytes[pos] as int) {
+                    pc = inst.x
+                    pos += 1
+                    ok = true
+                }
+            } else if op >= BOL && op <= WORD_END {
+                if assertion(re, op, bytes, lo, hi, pos) {
+                    pc = inst.x
+                    ok = true
+                }
+            } else if op == REF {
+                let from = st.regs[2 * inst.arg]
+                let to = st.regs[2 * inst.arg + 1]
+                let n = to - from
+                if from >= 0 && n >= 0 && (consume || n == 0) && pos + n <= hi {
+                    var i = 0
+                    ok = true
+                    while i < n {
+                        let a = bytes[from + i] as int
+                        let b = bytes[pos + i] as int
+                        let same = if c.icase then ascii_fold(a) == ascii_fold(b) else a == b
+                        if !same {
+                            ok = false
+                            break
+                        }
+                        i += 1
+                    }
+                    if ok {
+                        pc = inst.x
+                        pos += n
+                    }
+                }
+            } else if op == SPLIT {
+                let mark = st.trail.len
+                (mut st.frames).push(inst.y)
+                (mut st.frames).push(pos)
+                (mut st.frames).push(mark)
+                pc = inst.x
+                ok = true
+            } else if op == CAP_OPEN {
+                cap_set(mut st, CAP_OPENS + inst.arg, pos)
+                pc = inst.x
+                ok = true
+            } else if op == CAP_CLOSE {
+                let opened = st.regs[CAP_OPENS + inst.arg]
+                cap_set(mut st, 2 * inst.arg, opened)
+                cap_set(mut st, 2 * inst.arg + 1, pos)
+                pc = inst.x
+                ok = true
+            } else if op == CAP_LOOP_INIT {
+                cap_set(mut st, CAP_LOOPS + 2 * inst.arg, 0)
+                pc = inst.x
+                ok = true
+            } else if op == CAP_LOOP {
+                let k = st.regs[CAP_LOOPS + 2 * inst.arg]
+                var leave = k >= inst.lower
+                if !leave && k > 0 {
+                    leave = cap_empty(c, re, mut st, bytes, lo, hi, inst.x, inst.z, pos)?
+                }
+                if inst.upper < 0 || k < inst.upper {
+                    if leave {
+                        let mark = st.trail.len
+                        (mut st.frames).push(inst.y)
+                        (mut st.frames).push(pos)
+                        (mut st.frames).push(mark)
+                    }
+                    cap_set(mut st, CAP_LOOPS + 2 * inst.arg + 1, pos)
+                    pc = inst.x
+                    ok = true
+                } else if leave {
+                    pc = inst.y
+                    ok = true
+                }
+            } else if op == CAP_LOOP_END {
+                let k = st.regs[CAP_LOOPS + 2 * inst.arg]
+                if pos != st.regs[CAP_LOOPS + 2 * inst.arg + 1] {
+                    cap_set(mut st, CAP_LOOPS + 2 * inst.arg, k + 1)
+                    pc = inst.x
+                    ok = true
+                } else if k == 0 {
+                    // An empty first iteration is taken and ends the loop; the
+                    // iterations still owed after it must be able to match nothing.
+                    let body = c.prog[inst.x].x
+                    if inst.lower <= 1 || cap_empty(c, re, mut st, bytes, lo, hi, body, pc, pos)? {
+                        cap_set(mut st, CAP_LOOPS + 2 * inst.arg, 1)
+                        pc = inst.y
+                        ok = true
+                    }
+                }
+            }
+        }
+        if !ok {
+            if st.frames.len == base {
+                while st.trail.len > base_trail {
+                    let old = (mut st.trail).pop() else 0
+                    let index = (mut st.trail).pop() else 0
+                    st.regs[index] = old
+                }
+                break
+            }
+            let mark = (mut st.frames).pop() else 0
+            pos = (mut st.frames).pop() else 0
+            pc = (mut st.frames).pop() else 0
+            while st.trail.len > mark {
+                let old = (mut st.trail).pop() else 0
+                let index = (mut st.trail).pop() else 0
+                st.regs[index] = old
+            }
+        }
+    }
+    found
+}
+
+/// The submatch walk passed its step bound, or found no path of the model
+/// that ends where the search's match ends.
+pub error CaptureErrors = {steps, none}
+
+/// The submatches of the match `span` in the window lo..hi: twenty slots,
+/// start and end of \0 to \9, -1 for a group the path leaves unset. `steps`
+/// when the walk passes CAP_STEPS; `none` when no path of the model ends at
+/// the search's end (with a backreference the two may part).
+pub fn sed_captures(
+    r: SedRegex,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    span: Span,
+) -> List[int] ! CaptureErrors {
+    var regs = List[int]()
+    var i = 0
+    while i < CAP_LOOPS + 2 * r.captures.loops {
+        (mut regs).push(if i < CAP_LOOPS then -1 else 0)
+        i += 1
+    }
+    var st = CapState { regs: regs, trail: List[int](), frames: List[int](), steps: 0 }
+    let found = cap_walk(
+        r.captures,
+        r.by_newline,
+        mut st,
+        bytes,
+        lo,
+        hi,
+        r.captures.start,
+        span.lo,
+        r.captures.accept,
+        span.hi,
+        true,
+    ) else {
+        return steps
+    }
+    if !found { return none }
+    var out = List[int]()
+    i = 0
+    while i < CAP_OPENS {
+        (mut out).push(st.regs[i])
+        i += 1
+    }
+    out[0] = span.lo
+    out[1] = span.hi
+    out
+}
