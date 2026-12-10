@@ -86,8 +86,9 @@ So `s/(a|ab)(c|bcd)(d*)/[\1][\2][\3]/` under `-E` gives `[a][bcd][]` on
 `capture-interval-loop-owed` and `capture-star-owed-virtual` (owed iterations),
 `capture-interval-copies-empty` and `capture-interval-copies-zero` (copies),
 and `capture-empty-first-ends-loop` (an empty first iteration). The seeded
-corpus in `tests/cases/m1-captures.jsonl` checks the whole model; where it
-still parts from GNU sed is in `notes/first-light.md`.
+corpus in `tests/corpus/m1-captures.jsonl` (not gated) checks the whole
+model; where it still parts from GNU sed is below, under "Where molt differs
+from GNU sed".
 
 A match whose submatches take more than twenty million steps of that walk to
 find is refused with a message and status 4.
@@ -103,6 +104,34 @@ keeps it, each pinned by a row:
 The others come with the commands they belong to: a missing label is status 4,
 `-i` with `1q` keeps only what was printed, `a` text ends with a newline under
 `-z`, and an unmatched `{` is reported at `char 0`.
+
+## Where molt differs from GNU sed
+
+Each difference is published by rule in `tests/divergences.json`, with the exact
+bytes of both programs on its rows.
+
+- `version-text`: `molt --version` prints molt's own text.
+- `usage-body`: below its first line, the usage text is molt's own, for
+  `--help`, a bad option and a missing script.
+- `nested-repeat-submatches`: for a repeat nested inside another repeat, what
+  `\1` to `\9` hold can, in rare cases, differ from GNU sed's choice. The whole
+  match is the same; only the submatches move. Two rows witness it:
+  `s/(a)?b((a+||b+)((b|b*|.*)+)){1,2}|b*a|/[\1][\2][\3][\4][\5]<&>/` under `-E`
+  on `babab`, where GNU sed gives `[][ab][a][b][]<babab>` and molt
+  `[][abab][a][bab][ab]<babab>`; and `s/(.{2}|b*(b?|a|b)+|ba*)+/[\1][\2]<&>/`
+  under `-E` on `a`, where GNU sed gives `[a][]<a>` and molt `[a][a]<a>`. On
+  three seeded corpora of 250 patterns each, 4 to 14 of about 3,950 lines
+  differ this way. The corpus generator stays in the tree (`tools/m1-cases`
+  writes `tests/corpus/m1-captures.jsonl`), but its output is not gated until
+  the model covers these cases; `tools/oracle --field --cases tests/corpus`
+  compares it.
+- GNU sed 4.10 crashes on two patterns with a backreference under a repeat,
+  `s/b*a+b*|(((a{0,2})?){2}(\3)+)+\4{1}|b{2}/…/` and
+  `s/a(.+)+(b*(a*|b?)*||(.|\1+|)b+)/…/` under `-E`: a macOS build was killed
+  by signal 11 and by signal 10. molt must not crash there. The rows
+  `capture-gnu-crash-1` and `capture-gnu-crash-2` require a result or a named
+  refusal, and are reviewed once both programs' bytes are read on the pinned
+  Linux build.
 
 ## Building and testing
 

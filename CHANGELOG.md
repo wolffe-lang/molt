@@ -11,3 +11,6 @@
   ranges and `!`; GNU sed's messages and statuses.
 - `\1` to `\9` in a replacement, by GNU sed's submatch choice as measured
   (README, "How molt picks submatches").
+- Published difference `nested-repeat-submatches`: for a repeat nested in a
+  repeat, `\1` to `\9` can in rare cases differ from GNU sed's (README, "Where
+  molt differs from GNU sed").
