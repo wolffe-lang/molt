@@ -12,7 +12,7 @@ fi
 ulimit -c 0
 python3 -I ci/tiers-test.py
 python3 -I ci/fetch-retry-test.py
-python3 -I ci/apt-retry-test.py
+python3 -I ci/oracle-inputs-test.py
 python3 -I ci/oracle-image-test.py
 python3 -I ci/oracle-pin-test.py
 python3 -I tools/check-public-text --self-test
