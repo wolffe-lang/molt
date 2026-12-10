@@ -68,7 +68,8 @@ class Wiring(unittest.TestCase):
         self.assertLess(verify, linux.index('uses: actions/upload-artifact@v4'),
                         'the identity it proves is uploaded after it')
         block = linux[linux.rindex('\n      - ', 0, verify):verify]
-        self.assertIn('if: ${{ !cancelled() }}', block, 'it runs whatever came before it')
+        self.assertIn("if: ${{ !cancelled() && steps.image.outcome == 'success' }}", block,
+                      'it runs whatever came before it, once the image it runs in was made')
 
     def test_the_planner_test_job_runs_this_file(self):
         self.assertIn('run: python3 -I ci/oracle-pin-test.py', self.job('plan-test', 'linux'))
