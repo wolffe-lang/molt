@@ -22,7 +22,8 @@ six random characters after `/sed` are masked.
 tests/divergences.json holds published differences: {name: {rule, case_sha256, gnu, molt}},
 each outcome as [stdout hex, stderr text, status, tree]. A case agrees, is reviewed (its
 outcomes equal the entry exactly), or differs; a review whose case or outcome moved is
-stale. Exit 1 on any difference or stale review. The gate runs in the pinned container
+stale. An entry's gnu may be null where GNU sed crashes or prints memory it never wrote:
+GNU's outcome is then not compared, and molt's must still equal the entry exactly. Exit 1 on any difference or stale review. The gate runs in the pinned container
 against .oracle/sed, and refuses to compare any case while molt-oracle.toml's
 binary_sha256 is empty or .oracle/sed is not that binary. --field compares with a local
 GNU sed (`gsed`, or $MOLT_FIELD_SED) and never gates; only it may read another case
@@ -160,6 +161,16 @@ def load_cases(directory):
     return cases
 
 
+def verdict(review, case_sha, gnu, molt):
+    """agree, reviewed, differ or stale-review, for one case's two outcomes and its review."""
+    if gnu == molt:
+        return 'stale-review' if review else 'agree'
+    if (review and review.get('case_sha256') == case_sha and 'gnu' in review
+            and (review['gnu'] is None or review['gnu'] == gnu) and review.get('molt') == molt):
+        return 'reviewed'
+    return 'stale-review' if review else 'differ'
+
+
 def cases_dir(field, directory):
     """The case directory: tests/cases, or for a field run the one --cases names."""
     if directory is None:
@@ -207,19 +218,13 @@ def main():
         gnu = run(reference, case, work / 'gnu')
         molt = run(ours, case, work / 'molt')
         case_sha = hashlib.sha256(json.dumps(case, sort_keys=True).encode()).hexdigest()
-        review = reviews.get(name)
-        if gnu == molt:
-            verdict = 'stale-review' if review else 'agree'
-        elif review and review.get('case_sha256') == case_sha and review.get('gnu') == gnu and review.get('molt') == molt:
-            verdict = 'reviewed'
-        else:
-            verdict = 'stale-review' if review else 'differ'
-        counts[verdict] += 1
-        if verdict != 'agree':
+        outcome = verdict(reviews.get(name), case_sha, gnu, molt)
+        counts[outcome] += 1
+        if outcome != 'agree':
             (out / 'diffs').mkdir(exist_ok=True)
             (out / 'diffs' / (name + '.json')).write_text(json.dumps(
-                dict(name=name, verdict=verdict, case_sha256=case_sha, gnu=gnu, molt=molt), indent=1) + '\n')
-            print('%s %s' % (verdict.upper(), name), flush=True)
+                dict(name=name, verdict=outcome, case_sha256=case_sha, gnu=gnu, molt=molt), indent=1) + '\n')
+            print('%s %s' % (outcome.upper(), name), flush=True)
     summary = dict(counts, cases=len(selected))
     (out / 'summary.json').write_text(json.dumps(summary, sort_keys=True) + '\n')
     print('oracle: %d cases: %d agree, %d reviewed, %d differ, %d stale reviews' % (
