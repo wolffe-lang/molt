@@ -1,4 +1,36 @@
 {
+ "capture-nested-repeat-witness-1": {
+  "case_sha256": "48d19463087f7016d4265347c0d53ded8c32b09dc109c337c776149ced4026d9",
+  "gnu": [
+   "5b5d5b61625d5b615d5b625d5b5d3c62616261623e0a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "5b5d5b616261625d5b615d5b6261625d5b61625d3c62616261623e0a",
+   "",
+   0,
+   null
+  ],
+  "rule": "nested-repeat-submatches"
+ },
+ "capture-nested-repeat-witness-2": {
+  "case_sha256": "2f4ed0ba19d341629d85cba02ec32f2d756ffbb860648295440c83b91b109ed3",
+  "gnu": [
+   "5b615d5b5d3c613e0a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "5b615d5b615d3c613e0a",
+   "",
+   0,
+   null
+  ],
+  "rule": "nested-repeat-submatches"
+ },
  "cli-argv0-usage": {
   "case_sha256": "384c5b3d34a5733053ae70bcd2635d663fd3b6de04b05bc26296174759b6f709",
   "gnu": [
