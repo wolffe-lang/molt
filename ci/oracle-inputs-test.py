@@ -280,7 +280,7 @@ class Repository(unittest.TestCase):
         for part in ("'ci/oracle.Containerfile'", "'ci/oracle-inputs.lock'", "'ci/oracle-image'"):
             self.assertIn(part, ikey[1], 'wiring-image-key-covers %s' % part)
         self.assertIn('        id: image\n', parts[image[0]], 'wiring-image-step-named')
-        later = [s for s in parts[image[0] + 1:] if 'tools/in-container' in s]
+        later = [s for s in parts[image[0] + 1:] if re.search(r'^        run: .*tools/in-container', s, re.M)]
         self.assertTrue(later, 'wiring-later-steps')
         for s in later:
             m = re.search(r'^        if: (.*)$', s, re.M)
