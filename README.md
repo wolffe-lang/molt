@@ -50,6 +50,20 @@ engine code will sit beside the copies in files named `sed_*.lu`.
 `tools/in-container` runs a command in the pinned image as the calling user
 (podman by default; `MOLT_ENGINE=docker` for docker).
 
+When the image is not there, `ci/oracle-image` makes it with no network: every
+package it installs is a file of `ci/oracle-inputs.lock`, named by its size
+and SHA512 from Ubuntu's signed package indexes. `ci/oracle-inputs` fetches
+the files first and takes each from the first source that gives exactly those
+bytes: the Actions cache; the archive's pool, which holds every version still
+current, is mirrored apart from the others and says at once when it has a file
+no more; Launchpad's librarian, which keeps every version ever published; and
+Ubuntu's snapshot archive. The pool goes first because it stayed fast and
+whole through the snapshot archive's outage of December 2026, when the
+librarian was slow too. A source that fails two files in a row is asked last
+until it gives one again; one that answers that it has no such file has not
+failed. A file no source gives ends with `FETCH-FAILURE`, exit 75: a fetch
+failure, not a verdict.
+
 ## On PAX
 
 molt is meant to ship on PAX as `/bin/molt`, with `/bin/sed` a link to it.
