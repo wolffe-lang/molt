@@ -3,7 +3,7 @@
 
 Shape of wolffe-lang/scent bc3be25a tools/oracle.py; own code.
 
-    tools/oracle [--bin target/native/molt] [--only GLOB] [--field]
+    tools/oracle [--bin target/native/molt] [--only GLOB] [--field [--cases DIR]]
 
 Each case in tests/cases/*.jsonl (one JSON object a line) names `argv` (after argv[0]),
 and may give `stdin` and `files` ({"text": …} or {"base64": …}, optional "mode"; or
@@ -25,7 +25,8 @@ outcomes equal the entry exactly), or differs; a review whose case or outcome mo
 stale. Exit 1 on any difference or stale review. The gate runs in the pinned container
 against .oracle/sed, and refuses to compare any case while molt-oracle.toml's
 binary_sha256 is empty or .oracle/sed is not that binary. --field compares with a local
-GNU sed (`gsed`, or $MOLT_FIELD_SED) and never gates.
+GNU sed (`gsed`, or $MOLT_FIELD_SED) and never gates; only it may read another case
+directory (`--cases tests/corpus`, a corpus kept out of the gate).
 """
 import argparse, base64, fnmatch, hashlib, json, os, pathlib, re, resource, shutil, signal, stat, subprocess, sys
 import tomllib
@@ -159,13 +160,26 @@ def load_cases(directory):
     return cases
 
 
+def cases_dir(field, directory):
+    """The case directory: tests/cases, or for a field run the one --cases names."""
+    if directory is None:
+        return ROOT / 'tests' / 'cases'
+    if not field:
+        refuse('--cases goes with --field: the gate reads tests/cases only')
+    path = ROOT / directory
+    if not path.is_dir():
+        refuse('no case directory %s' % directory)
+    return path
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--bin', default='target/native/molt')
     ap.add_argument('--only')
     ap.add_argument('--field', action='store_true')
+    ap.add_argument('--cases')
     a = ap.parse_args()
-    cases = load_cases(ROOT / 'tests' / 'cases')
+    cases = load_cases(cases_dir(a.field, a.cases))
     selected = [c for c in cases if not a.only or fnmatch.fnmatchcase(c['name'], a.only)]
     out = ROOT / 'target' / 'oracle'
     shutil.rmtree(out, ignore_errors=True)
