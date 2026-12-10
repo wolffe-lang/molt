@@ -2,16 +2,20 @@
 """Make the oracle image, in which every gate leaf runs, available as `localhost/molt-oracle`.
 
 The image is restored from CACHE/oracle-image.tar when that loads; else it
-is built from ci/oracle.Containerfile (whose package fetches are bounded and
-retry with backoff) and saved there for the cache. A restored image is
-verified, not trusted: the staging step after this one checks its C library
-against molt-oracle.toml's glibc_line and the oracle built in it against
-binary_sha256 in every job. A build that fails because the package mirror
-did not answer exits 75 and says so; it is a fetch failure, not a gate
-verdict. The engine is $MOLT_ENGINE (default docker), as tools/in-container's.
+is built from ci/oracle.Containerfile with no network, and saved there for the
+cache. Before a build, ci/oracle-inputs fetches every .deb the image installs
+into ci/inputs/debs/, each by the size and SHA512 ci/oracle-inputs.lock gives
+from Ubuntu's signed indexes; a file no source gives ends this with exit 75
+(a fetch failure, not a gate verdict) and no build starts. A build fetches
+nothing, so a failed build exits 1 and is never called a fetch failure. A
+restored image is verified, not trusted: the staging step after this one
+checks its C library against molt-oracle.toml's glibc_line and the oracle
+built in it against binary_sha256 in every job. The engine is $MOLT_ENGINE
+(default docker); tools/in-container passes its own. $MOLT_CPUS is the build's
+CPU list (default 0).
 Adapted from scent bc3be25a ci/oracle-image (itself from howl bb2aa6d and hoard).
 
-    ci/oracle-image --cache DIR
+    ci/oracle-image [--cache DIR]
 """
 import argparse
 import os
@@ -21,44 +25,52 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TAG = 'localhost/molt-oracle'
-MARK = 'FETCH-FAILURE package mirror'
+FETCH_FAILURE = 75
+
+
+def fetch_inputs():
+    """Fill ci/inputs/debs/ from ci/oracle-inputs.lock; ci/oracle-inputs's exit status."""
+    print('oracle-image: fetching the inputs ci/oracle-inputs.lock names', flush=True)
+    return subprocess.run([sys.executable, '-I', str(ROOT / 'ci/oracle-inputs'), 'fetch',
+                           '--lock', str(ROOT / 'ci/oracle-inputs.lock'), '--set', 'oracle',
+                           '--out', str(ROOT / 'ci/inputs')]).returncode
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--cache', type=pathlib.Path, required=True)
+    parser.add_argument('--cache', type=pathlib.Path)
     args = parser.parse_args()
     engine = os.environ.get('MOLT_ENGINE', 'docker')
-    args.cache.mkdir(parents=True, exist_ok=True)
-    saved = args.cache / 'oracle-image.tar'
-    if saved.is_file():
+    saved = args.cache / 'oracle-image.tar' if args.cache else None
+    if saved and saved.is_file():
         loaded = subprocess.run([engine, 'load', '-i', str(saved)])
         if loaded.returncode == 0 and subprocess.run([engine, 'image', 'inspect', TAG], stdout=subprocess.DEVNULL).returncode == 0:
             print('oracle-image: restored %s from the cache' % TAG, flush=True)
             return 0
         print('oracle-image: the cached image did not load; building it instead', flush=True)
         saved.unlink()
+    status = fetch_inputs()
+    if status == FETCH_FAILURE:
+        print('::error title=Oracle input fetch failure::No source gave every locked input; no gate leaf ran.',
+              flush=True)
+        return FETCH_FAILURE
+    if status != 0:
+        print('FAIL oracle-image: ci/oracle-inputs exited %d' % status, flush=True)
+        return 1
     progress = ['--progress=plain'] if engine == 'docker' else []
-    build = subprocess.Popen([engine, 'build'] + progress + ['--memory=6g', '--memory-swap=6g',
-                              '--cpu-period=100000', '--cpu-quota=200000', '-t', TAG,
-                              '-f', 'ci/oracle.Containerfile', 'ci'],
-                             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
-    fetch_failed = False
-    for line in build.stdout:
-        sys.stdout.write(line)
-        if MARK in line:
-            fetch_failed = True
-    status = build.wait()
+    status = subprocess.run([engine, 'build'] + progress + ['--network=none', '--memory=6g', '--memory-swap=6g',
+                             '--cpu-period=100000', '--cpu-quota=200000',
+                             '--build-arg', 'BUILD_CPUS=' + os.environ.get('MOLT_CPUS', '0'), '-t', TAG,
+                             '-f', 'ci/oracle.Containerfile', 'ci'], cwd=ROOT).returncode
     sys.stdout.flush()
     if status != 0:
-        if fetch_failed:
-            print('::error title=Package mirror fetch failure::The package snapshot mirror did not answer '
-                  'after bounded retries; no gate leaf ran.')
-            print('FETCH-FAILURE oracle image: the package mirror did not answer after bounded retries. '
-                  'This is a fetch failure, not a gate verdict: no gate leaf ran.', flush=True)
-            return 75
-        print('FAIL oracle-image: %s build exited %d (not a package fetch failure)' % (engine, status), flush=True)
+        print('FAIL oracle-image: %s build exited %d; it has no network, so no package fetch failed '
+              '(the base image is pulled by digest before it)' % (engine, status), flush=True)
         return 1
+    if saved is None:
+        print('oracle-image: built %s' % TAG, flush=True)
+        return 0
+    saved.parent.mkdir(parents=True, exist_ok=True)
     partial = saved.with_suffix('.partial')
     if subprocess.run([engine, 'save', '-o', str(partial), TAG]).returncode != 0:
         print('oracle-image: built %s; saving it for the cache failed, so the next run builds again' % TAG)
