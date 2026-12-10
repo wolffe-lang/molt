@@ -97,6 +97,30 @@ class Cases(unittest.TestCase):
         self.assertIn('oracle: REFUSED: no case directory tests/nowhere', out)
 
 
+class Verdict(unittest.TestCase):
+    GNU = ['', '', -11, None]
+    MOLT = ['0a', '', 0, None]
+
+    def test_an_exact_review_is_reviewed(self):
+        review = dict(rule='r', case_sha256='c', gnu=self.GNU, molt=self.MOLT)
+        self.assertEqual(oracle.verdict(review, 'c', self.GNU, self.MOLT), 'reviewed')
+
+    def test_a_null_gnu_side_compares_molt_alone(self):
+        review = dict(rule='r', case_sha256='c', gnu=None, molt=self.MOLT)
+        self.assertEqual(oracle.verdict(review, 'c', ['ff', 'x', 0, None], self.MOLT), 'reviewed')
+
+    def test_a_null_gnu_side_still_holds_molt_exactly(self):
+        review = dict(rule='r', case_sha256='c', gnu=None, molt=self.MOLT)
+        self.assertEqual(oracle.verdict(review, 'c', self.GNU, ['0b', '', 0, None]), 'stale-review')
+
+    def test_a_missing_gnu_side_is_stale(self):
+        review = dict(rule='r', case_sha256='c', molt=self.MOLT)
+        self.assertEqual(oracle.verdict(review, 'c', self.GNU, self.MOLT), 'stale-review')
+
+    def test_no_review_and_a_difference_differs(self):
+        self.assertEqual(oracle.verdict(None, 'c', self.GNU, self.MOLT), 'differ')
+
+
 class Load(unittest.TestCase):
     def load(self, files):
         with tempfile.TemporaryDirectory() as tmp:
@@ -128,7 +152,8 @@ class Load(unittest.TestCase):
 if __name__ == '__main__':
     suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(Run),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Load),
-                                unittest.defaultTestLoader.loadTestsFromTestCase(Cases)])
+                                unittest.defaultTestLoader.loadTestsFromTestCase(Cases),
+                                unittest.defaultTestLoader.loadTestsFromTestCase(Verdict)])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     print(('PASS' if result.wasSuccessful() else 'FAIL') + ' oracle-harness')
     raise SystemExit(not result.wasSuccessful())
