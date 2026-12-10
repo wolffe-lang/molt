@@ -23,7 +23,9 @@ section field:
 - `inplace.jsonl`: `-i` with `s`, `p` and `d`, with the directory left behind
   compared (types, modes, bytes, link counts and inode identity).
 
-`m1-generated.jsonl` and `m1-captures.jsonl` are written by `tools/m1-cases`
-(the product and the seeded capture corpus are in its header and in
-`notes/first-light.md`); CI and the local gate check that both are current and
-at their floors.
+`m1-generated.jsonl` is written by `tools/m1-cases` (the product is in its
+header and in `notes/first-light.md`). The same tool writes the seeded capture
+corpus, `tests/corpus/m1-captures.jsonl`, which is not a case file here: it is
+kept out of the gate until molt's submatch model is complete, and compared with
+`tools/oracle --field --cases tests/corpus`. CI and the local gate check that
+both files are current and at their floors.
