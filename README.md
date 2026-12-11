@@ -157,6 +157,21 @@ bytes of both programs on its rows.
   11 and 10. molt gives a result on both, which the rows `capture-gnu-crash-1`
   and `capture-gnu-crash-2` hold exactly; for the second, GNU's side is not
   compared.
+- `byte-names`: a file name that is not UTF-8 cannot be opened yet. wolf's file
+  calls take text, and one that takes bytes is
+  [wolf-lang#687](https://github.com/wolffe-lang/wolf-lang/issues/687). molt
+  refuses such a name by name and never opens another file in its place. It
+  uses GNU sed's wording and status for that place:
+  - `can't read`, status 2, for an input or `-i` operand (the later operands go
+    on);
+  - `couldn't open file`, status 4, for `-f` and `w`;
+  - `cannot rename F to B`, status 4, for an `-i` backup name, before anything
+    is written, so the file stays whole.
+
+  GNU sed uses the name. Five rows (`tests/cases/byte-name.jsonl`) hold both
+  sides, each beside a file named `?` that must be left alone. macOS cannot
+  make such names, so on macOS three of them cannot be set up and are reported
+  as such.
 
 ## Building and testing
 
