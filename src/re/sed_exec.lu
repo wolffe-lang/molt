@@ -318,6 +318,19 @@ pub fn sed_span(
     from: int,
     choice: int,
 ) -> Span ! SearchErrors {
+    if from <= lo && choice >= 1 && choice <= 3 {
+        let re = if choice == 1 then copy r.by_newline else if choice == 2 then copy r.by_nul else copy w.other
+        if re.filters.len == 1 && re.filters[0].units.len > 0 {
+            let units = copy re.filters[0].units
+            var at = lo
+            while at + units.len <= hi {
+                var i = 0
+                while i < units.len && bytes[at + i] as int == units[i] { i += 1 }
+                if i == units.len { return Span { lo: at, hi: at + units.len } }
+                at += 1
+            }
+        }
+    }
     if choice == 1 && sed_ruled_out(r.by_newline, mut w.by_newline, bytes, lo, hi, from) {
         return none
     }
