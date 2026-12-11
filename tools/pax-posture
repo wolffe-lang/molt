@@ -1,0 +1,50 @@
+#!/bin/sh
+# pax-posture — the static molt in the posture PAX gives it: no network, no locale data and no GNU
+# sed. It runs in molt's own oracle image, so nothing is fetched. Only the files the replay needs
+# are mounted (tools/, tests/, molt-oracle.toml, the binary, the reference, and target/pax-posture/
+# for its output), never the checkout whole, so .oracle/ is not in the container. The container
+# starts as its root to remove the locale data and the image's own sed, then copies what was
+# mounted to the path the capture ran in. As a user (setpriv), it replays the static molt against
+# GNU sed's outcomes from a green live run of the same binary (tools/oracle --capture-reference).
+# GNU sed never runs and is not there to run. The other half is tools/pax-posture-inner. The
+# replay's summary and diffs go to target/pax-posture/, handed to that directory's owner.
+#
+#   tools/pax-posture [BIN [REFERENCE]]   (target/mkmolt/molt, target/pax-reference.json.gz)
+#
+# Exit: the replay's (0 all agree or reviewed; 1 a difference); 2 refused; 75 not run (no image:
+# ci/oracle-image makes it). $MOLT_ENGINE picks the engine (default podman), $MOLT_IMAGE the image,
+# $MOLT_CONTAINER_ARGS adds run arguments (never a network), $MOLT_POSTURE_USER the user the
+# replay runs as (default 1000:1000; never root). The shape of wolffe-lang/scent 48689ec
+# tools/pax-posture; own code.
+set -eu
+MOLT_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+engine=${MOLT_ENGINE:-podman}
+image=${MOLT_IMAGE:-localhost/molt-oracle}
+bin=${1:-target/mkmolt/molt}
+ref=${2:-target/pax-reference.json.gz}
+refused() {
+    echo "pax-posture: REFUSED: $*"
+    exit 2
+}
+[ -f "$MOLT_ROOT/$bin" ] || refused "no static molt at $bin (tools/in-container tools/mkmolt target/mkmolt)"
+[ -f "$MOLT_ROOT/$ref" ] || refused "no reference at $ref (tools/in-container tools/oracle --bin $bin --capture-reference $ref, a green run)"
+case " ${MOLT_CONTAINER_ARGS:-} " in
+*--net*) refused "MOLT_CONTAINER_ARGS names a network; the posture has none" ;;
+esac
+if ! "$engine" image inspect "$image" >/dev/null 2>&1; then
+    echo "pax-posture: NOT RUN: no image $image (ci/oracle-image makes it)"
+    exit 75
+fi
+# The output directory, made empty by the calling user.
+rm -rf "$MOLT_ROOT/target/pax-posture"
+mkdir -p "$MOLT_ROOT/target/pax-posture"
+# Each mount one argument, whatever the checkout's path holds.
+set --
+for path in tools tests molt-oracle.toml "$bin" "$ref"; do
+    set -- "$@" -v "$MOLT_ROOT/$path:/checkout/$path:ro,Z"
+done
+set -- "$@" -v "$MOLT_ROOT/target/pax-posture:/checkout/target/pax-posture:Z"
+# shellcheck disable=SC2086
+exec "$engine" run --rm ${MOLT_CONTAINER_ARGS:-} --network=none --user 0:0 -e HOME=/tmp -e LC_ALL=C \
+    -e BIN="$bin" -e REF="$ref" -e POSTURE_USER="${MOLT_POSTURE_USER:-1000:1000}" \
+    "$@" -w / "$image" bash /checkout/tools/pax-posture-inner

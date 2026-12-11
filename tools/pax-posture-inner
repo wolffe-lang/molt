@@ -1,0 +1,59 @@
+#!/bin/bash
+# pax-posture-inner — tools/pax-posture's half inside the container, run as the container's root;
+# never run by hand. BIN and REF are paths under /checkout, where tools/pax-posture mounts only what
+# the replay needs; POSTURE_USER is the user the replay runs as. The POSTURE_LOCALE, _SED, _WORK,
+# _CHECKOUT, _NET and _DROP variables are for ci/pax-posture-test.py, which runs this in a sandbox;
+# in the container they are unset.
+set -euo pipefail
+ulimit -c 0
+bin=${BIN:?} ref=${REF:?}
+user=${POSTURE_USER:-1000:1000}
+locale=${POSTURE_LOCALE:-/usr/lib/locale}
+sed=${POSTURE_SED:-/usr/bin/sed}
+work=${POSTURE_WORK:-/work/molt}
+checkout=${POSTURE_CHECKOUT:-/checkout}
+net=${POSTURE_NET:-/sys/class/net}
+refused() {
+    echo "pax-posture: REFUSED: $*"
+    exit 2
+}
+# No network: lo is the only interface.
+nets=$(ls "$net" | tr '\n' ' ')
+[ "$nets" = "lo " ] || refused "an interface beside lo: $nets"
+[ "${user%%:*}" != 0 ] || refused "the replay runs as a user, not as root"
+[ ! -e "$checkout/.oracle" ] || refused "$checkout/.oracle is in the container: GNU sed must not be"
+if [ -n "${POSTURE_DROP:-}" ]; then
+    read -r -a drop <<<"$POSTURE_DROP"
+else
+    command -v setpriv >/dev/null || refused "no setpriv in the image"
+    drop=(setpriv --reuid="${user%%:*}" --regid="${user#*:}" --clear-groups)
+fi
+# No locale data, and no sed but molt: the image's own (GNU sed, the distribution's) goes too.
+rm -rf "$locale"
+[ ! -e "$locale" ] || refused "$locale is still there"
+rm -f "$sed"
+[ ! -e "$sed" ] || refused "$sed is still there"
+if [ -z "${POSTURE_SED:-}" ] && command -v sed >/dev/null; then refused "a sed is still on PATH: $(command -v sed)"; fi
+# The cases, tools and pin at the path the capture ran in; .oracle/ stays behind, so GNU sed is not here.
+[ ! -e "$work" ] || refused "$work exists before the copy"
+mkdir -p "$work/$(dirname "$bin")" "$work/$(dirname "$ref")"
+cp -a "$checkout/tools" "$checkout/tests" "$checkout/molt-oracle.toml" "$work/"
+cp "$checkout/$bin" "$work/$bin"
+cp "$checkout/$ref" "$work/$ref"
+[ ! -e "$work/.oracle" ] || refused "$work/.oracle is there"
+chown -R "$user" "$work"
+digest() { python3 -I -c 'import hashlib, sys; print(hashlib.file_digest(open(sys.argv[1], "rb"), "sha256").hexdigest())' "$1"; }
+unset LANG LANGUAGE LC_ALL LC_CTYPE LC_MESSAGES
+printf 'PAX posture: no network (lo only); no locale data (%s removed); no sed (%s removed); no .oracle/ (GNU sed replayed from %s, %s); static molt %s, sha256 %s; the replay runs as %s\n' \
+    "$locale" "$sed" "$ref" "$(digest "$work/$ref")" "$bin" "$(digest "$work/$bin")" "$user"
+status=0
+(cd "$work" && "${drop[@]}" env HOME=/tmp MOLT_IN_CONTAINER=1 python3 -I tools/oracle.py --bin "$bin" \
+    --replay-reference "$ref") || status=$?
+# The summary and the diffs to target/pax-posture/ (made empty by tools/pax-posture), handed to its owner.
+out=$checkout/target/pax-posture
+[ ! -e "$work/target/oracle/summary.json" ] || cp "$work/target/oracle/summary.json" "$out/"
+[ ! -d "$work/target/oracle/diffs" ] || cp -R "$work/target/oracle/diffs" "$out/"
+owner=$(python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print("%d:%d" % (s.st_uid, s.st_gid))' "$out")
+chown -R "$owner" "$out"
+echo "pax-posture: the replay ended $status (target/pax-posture/)"
+exit "$status"
