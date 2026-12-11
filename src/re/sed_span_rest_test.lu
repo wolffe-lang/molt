@@ -1,0 +1,56 @@
+// molt's own tests of what `s` asks before a later span search of one pattern space (sed_span
+// from past the window's start, under `g` or a number flag): the prefilter over the rest of the
+// window only. Every match holds its literal, so a rest without it holds no match.
+
+fn rest_bytes(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() { (mut out).push(b) }
+    out
+}
+
+// A search of `text` under `pattern` from `from`, the compile chosen over the whole window: the
+// span's ends (-1 when there is none) and how many span searches it took.
+fn rest_search(pattern: str, text: List[byte], from: int) -> (int, int, int) {
+    var d = diagnostics_new()
+    let r = sed_compile(rest_bytes(pattern), false, false, mut d) else {
+        assert(false, "the pattern compiles")
+        return (-2, -2, -2)
+    }
+    var w = sed_work(r)
+    let choice = sed_choose(r, mut w, text, 0, text.len)
+    let span = sed_span(r, mut w, text, 0, text.len, from, choice) else |e| match e {
+        none => { return (-1, -1, w.searches) },
+        unsupported => { return (-3, -3, w.searches) },
+    }
+    (span.lo, span.hi, w.searches)
+}
+
+fn test_a_rest_without_the_literal_is_not_searched() {
+    let (lo, _, searches) = rest_search("e", rest_bytes("needle xxxx"), 6)
+    assert(lo == -1, "no e after the line's last")
+    assert(searches == 0, "the literal is not in the rest: no span search")
+}
+
+fn test_a_rest_with_the_literal_is_searched() {
+    let (lo, hi, searches) = rest_search("e", rest_bytes("needle xxxx"), 3)
+    assert(lo == 5 && hi == 6, "the e after d and l")
+    assert(searches == 1, "one span search")
+}
+
+fn test_the_literal_right_at_from_is_found() {
+    let (lo, hi, searches) = rest_search("e", rest_bytes("ee"), 1)
+    assert(lo == 1 && hi == 2, "the second e")
+    assert(searches == 1, "one span search")
+}
+
+fn test_a_pattern_that_matches_empty_is_searched() {
+    let (lo, hi, searches) = rest_search("x*", rest_bytes("needle xxxx"), 6)
+    assert(lo == 6 && hi == 6, "the empty match before the space")
+    assert(searches == 1, "no literal to ask: one span search")
+}
+
+fn test_the_window_end_is_searched_for_an_empty_match() {
+    let (lo, hi, searches) = rest_search("x*", rest_bytes("ab"), 2)
+    assert(lo == 2 && hi == 2, "the empty match at the end")
+    assert(searches == 1, "one span search")
+}
