@@ -23,3 +23,7 @@
   has no anchor or word edge, before it searches a line for a match; under `g`
   each later search asks the prefilter over the rest of the line. A line that
   cannot match is not searched (README, "Memory and speed").
+- Submatches of a repeat nested in a repeat follow eight more rules measured
+  on GNU sed (README, "How molt picks submatches"); the published difference
+  `nested-repeat-submatches` now shows on 28 of the capture corpus's 39,440
+  lines, where it showed on 78, with two new witness rows.
