@@ -154,6 +154,30 @@ fn name_text(b: List[byte]) -> str {
     str_from_utf8(b) else "?"
 }
 
+/// Why a file name that is not UTF-8 is refused: the file calls take text, and
+/// one that takes bytes is not in wolf yet (wolffe-lang/wolf-lang#687).
+pub fn not_utf8_reason() -> str {
+    "a name that is not UTF-8 is not supported yet"
+}
+
+/// A file name as the text a file call takes; not_utf8 when it is not UTF-8,
+/// so that it is refused by name and never turned into another name.
+pub fn file_name(b: List[byte]) -> str ! {not_utf8} {
+    let text = str_from_utf8(b) else ""
+    if text.bytes().len != b.len { return not_utf8 }
+    text
+}
+
+/// `PROGRAM: BEFORE` NAME's own bytes `: REASON`, on standard error.
+pub fn eprint_name(program: str, before: str, name: List[byte], reason: str) {
+    var line = List[byte]()
+    for b in "{program}: {before}".bytes() { (mut line).push(b) }
+    for b in name { (mut line).push(b) }
+    for b in ": {reason}".bytes() { (mut line).push(b) }
+    (mut line).push(10 as byte)
+    fs_write_chunk(2, line) else |_| {}
+}
+
 fn close_current(mut r: Reader) {
     if r.fd > 0 { fs_close(r.fd) else |_| {} }
     r.fd = -1
@@ -170,8 +194,18 @@ fn open_next(mut r: Reader) -> bool {
         if name.len == 1 && name[0] == ch('-') {
             r.fd = 0
         } else {
-            r.fd = fs_open(name_text(name)) else |_| {
-                eprint("{r.program}: can't read {name_text(name)}: {os_error_text(os_error())}")
+            var refused = false
+            let text = file_name(name) else |_| {
+                eprint_name(r.program, "can't read ", name, not_utf8_reason())
+                refused = true
+                ""
+            }
+            if refused {
+                r.status = 2
+                continue
+            }
+            r.fd = fs_open(text) else |_| {
+                eprint("{r.program}: can't read {text}: {os_error_text(os_error())}")
                 r.status = 2
                 -1
             }
@@ -798,7 +832,16 @@ fn check_subst(mut st: Run, k: int) -> bool {
 // Open w file k (`/dev/stdout` and `/dev/stderr` are the streams); false
 // (reported) when it cannot be opened.
 fn open_wfile(mut st: Run, k: int) -> bool {
-    let text = name_text(st.prog.wfiles[k])
+    var refused = false
+    let text = file_name(st.prog.wfiles[k]) else |_| {
+        eprint_name(st.program, "couldn't open file ", st.prog.wfiles[k], not_utf8_reason())
+        refused = true
+        ""
+    }
+    if refused {
+        st.status = 4
+        return false
+    }
     if text == "/dev/stdout" {
         (mut st.wouts).push(0)
     } else if text == "/dev/stderr" {
