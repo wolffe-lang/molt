@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "name": "molt",
+  "manifest": "src/wolf.pkg",
+  "gate_workflow": ".github/workflows/release-gate.yml",
+  "gate_profile": "full",
+  "build": [
+    "tools/build",
+    "--release"
+  ],
+  "binaries": {
+    "molt": "target/release/molt"
+  },
+  "version_args": [
+    "--version"
+  ],
+  "version_pattern": "^molt (?P<version>[0-9]+\\.[0-9]+\\.[0-9]+)$",
+  "smoke": [
+    [
+      "{bin}/molt",
+      "--version"
+    ],
+    [
+      "{bin}/molt",
+      "-n",
+      "s/GENERAL PUBLIC/General Public/p",
+      "{bin}/LICENSE"
+    ]
+  ]
+}
