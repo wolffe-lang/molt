@@ -38,12 +38,24 @@ fn main() -> int {
         return 1
     }
     var failure = script.Failure { text: List[byte](), expression: 0, at: 0, positioned: false }
-    let prog = script.parse(o.expressions, mut failure) else |_| {
+    var prog = script.program_new()
+    var parsed = true
+    script.parse_into(o.expressions, mut prog, mut failure) else |_| { parsed = false }
+    // GNU sed compiles regexes and opens w files as it reads the script: an
+    // error there before a parse error is the one reported.
+    var st = run.run_new(take prog, o.extended, o.quiet, env.has("POSIXLY_CORRECT"), name)
+    if st.status != 0 { return st.status }
+    if !parsed {
         error_bytes(name, "-e expression #{failure.expression}, char {failure.at}: ", failure.text)
         return 1
     }
-    var st = run.run_new(take prog, o.extended, o.quiet, env.has("POSIXLY_CORRECT"), name)
-    if st.status != 0 { return st.status }
+    let missing = script.resolve(mut st.prog)
+    if missing >= 0 {
+        var label = copy st.prog.labels[st.prog.commands[missing].label]
+        (mut label).push(39 as byte)
+        error_bytes(name, "can't find label for jump to '", label)
+        return 4
+    }
     if o.in_place {
         inplace.edit(mut st, o.files, o.suffix)
     } else {

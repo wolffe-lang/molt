@@ -1,13 +1,16 @@
 //! The sed script parser: `s`, `p`, `d`, `q`, `=`, `y`, the hold space
-//! (`h`, `H`, `g`, `G`, `x`) and the next line (`n`, `N`, `D`, `P`), with
-//! line-number, `$` and regex addresses, ranges and `!`; `;`, newlines and
-//! comments between commands; `#n` as the first line. Every other GNU sed
-//! command is reported as not implemented yet; anything else is GNU's
-//! "unknown command". Each script piece (an -e, or the script operand) is read
-//! on its own, ending where it ends, and errors carry GNU sed 4.10's text and
-//! position: the piece's number and the count of bytes read when the error was
-//! found (a newline that ends a command early is not counted). Measured with
-//! black-box runs of GNU sed 4.10; no GNU source was read.
+//! (`h`, `H`, `g`, `G`, `x`), the next line (`n`, `N`, `D`, `P`), the text
+//! commands `a`, `i` and `c`, labels and branches (`:`, `b`, `t`) and blocks
+//! (`{`, `}`), with line-number, `$` and regex addresses, ranges and `!`; `;`,
+//! newlines and comments between commands; `#n` as the first line. Every
+//! other GNU sed command is reported as not implemented yet; anything else is
+//! GNU's "unknown command". Each script piece (an -e, or the script operand) is
+//! read on its own, ending where it ends, but an open block and a text that a
+//! `\` carries past the piece's end go on into the next piece. Errors carry
+//! GNU sed 4.10's text and position: the piece's number and the count of bytes
+//! read when the error was found (a newline that ends a command early is not
+//! counted). Measured with black-box runs of GNU sed 4.10; no GNU source was
+//! read.
 
 /// An address kind: none.
 pub const NONE: int = 0
@@ -69,7 +72,34 @@ pub struct Command {
     code: int,
     /// An index into Program.maps for `y`.
     map: int,
+    /// An index into Program.texts for `a`, `i` and `c`.
+    text: int,
+    /// An index into Program.labels for `:`, `b` and `t`; -1 when `b` or `t`
+    /// names no label.
+    label: int,
+    /// For `{`, the index of its `}`; for `b` and `t`, the index of their
+    /// label's `:` (set by `resolve`), or -1 for the end of the script.
+    jump: int,
 }
+
+/// A step of setting a run up, in the order GNU sed takes it while it reads
+/// the script: compile a regex, check an `s` command's references, open a w
+/// file. An error in an earlier step is reported before a later one, and
+/// before a parse error found after them.
+pub struct Step {
+    /// REGEX_STEP, SUBST_STEP or WFILE_STEP.
+    kind: int,
+    index: int,
+}
+
+/// A step kind: compile Program.regexes[index].
+pub const REGEX_STEP: int = 0
+
+/// A step kind: check Program.substs[index]'s group references.
+pub const SUBST_STEP: int = 1
+
+/// A step kind: open Program.wfiles[index].
+pub const WFILE_STEP: int = 2
 
 /// A parsed script.
 pub struct Program {
@@ -79,8 +109,42 @@ pub struct Program {
     wfiles: List[List[byte]],
     /// `y`'s translations, 256 bytes each: the byte each byte becomes.
     maps: List[List[byte]],
+    /// The texts of `a`, `i` and `c`, each with its newlines.
+    texts: List[List[byte]],
+    /// Label names, for `:`, `b` and `t`.
+    labels: List[List[byte]],
+    steps: List[Step],
     /// `#n` on the script's first line.
     quiet: bool,
+}
+
+/// An empty program.
+pub fn program_new() -> Program {
+    Program {
+        commands: List[Command](),
+        regexes: List[Pattern](),
+        substs: List[Subst](),
+        wfiles: List[List[byte]](),
+        maps: List[List[byte]](),
+        texts: List[List[byte]](),
+        labels: List[List[byte]](),
+        steps: List[Step](),
+        quiet: false,
+    }
+}
+
+// What one piece leaves open for the next: blocks, and a text a `\` at the
+// piece's end carried on.
+struct Open {
+    /// The command index of each open `{`, innermost last.
+    blocks: List[int],
+    /// The piece each open `{` is in.
+    pieces: List[int],
+    /// The text that goes on into the next piece, or -1.
+    text: int,
+    /// Whether that text's next line starts with a newline (false right after
+    /// `a\`, `i\` or `c\`).
+    newline: bool,
 }
 
 /// A script error: GNU's text, and where (`positioned` false: no position).
@@ -255,6 +319,7 @@ fn pattern_of(c: Cursor, bytes: List[byte]) -> Pattern {
 fn add_regex(mut prog: Program, c: Cursor, mut f: Failure, p: Pattern) -> int ! {invalid} {
     if p.bytes.len > 0 {
         (mut prog.regexes).push(p)
+        (mut prog.steps).push(Step { kind: REGEX_STEP, index: prog.regexes.len - 1 })
         return prog.regexes.len - 1
     }
     if prog.regexes.len == 0 {
@@ -459,9 +524,12 @@ fn subst(mut c: Cursor, mut f: Failure, mut prog: Program) -> int ! {invalid} {
     p.at = c.at
     s.regex = add_regex(mut prog, c, mut f, p)?
     (mut prog.substs).push(s)
+    (mut prog.steps).push(Step { kind: SUBST_STEP, index: prog.substs.len - 1 })
     prog.substs.len - 1
 }
 
+// A w file's index; a name not seen before is opened when it is read (before
+// its command's regex is compiled).
 fn wfile(mut prog: Program, name: List[byte]) -> int {
     var i = 0
     while i < prog.wfiles.len {
@@ -469,6 +537,7 @@ fn wfile(mut prog: Program, name: List[byte]) -> int {
         i += 1
     }
     (mut prog.wfiles).push(name)
+    (mut prog.steps).push(Step { kind: WFILE_STEP, index: prog.wfiles.len - 1 })
     prog.wfiles.len - 1
 }
 
@@ -483,7 +552,7 @@ fn same(a: List[byte], b: List[byte]) -> bool {
 }
 
 fn later_command(b: byte) -> bool {
-    for x in "abceFilLQrRtTvwWz:{{".bytes() {
+    for x in "eFlLQrRTvwWz".bytes() {
         if x == b { return true }
     }
     false
@@ -553,7 +622,96 @@ fn translate(mut c: Cursor, mut f: Failure, mut prog: Program) -> int ! {invalid
     prog.maps.len - 1
 }
 
-fn command(mut c: Cursor, mut f: Failure, mut prog: Program) -> () ! {invalid} {
+// The escapes GNU sed reads in a text that molt does not have yet.
+fn later_escape(b: byte) -> bool {
+    for x in "acdforvx".bytes() {
+        if x == b { return true }
+    }
+    false
+}
+
+// Text lines of `a`, `i` or `c` into t: up to an unescaped newline (kept) or
+// the piece's end (a newline added). `\` then a newline is a newline and the
+// text goes on; `\t` is a tab, `\n` a newline and `\` before any other byte
+// that byte. True when a `\` ends the piece: the text goes on into the next
+// piece.
+fn text_lines(mut c: Cursor, mut f: Failure, mut t: List[byte]) -> bool ! {invalid} {
+    loop {
+        if c.at >= c.text.len {
+            (mut t).push(ch('\n'))
+            return false
+        }
+        let b = c.text[c.at]
+        c.at += 1
+        if b == ch('\\') {
+            if c.at >= c.text.len { return true }
+            let n = c.text[c.at]
+            c.at += 1
+            if n == ch('t') {
+                (mut t).push(ch('\t'))
+            } else if n == ch('n') {
+                (mut t).push(ch('\n'))
+            } else if later_escape(n) {
+                not_yet(mut f, c, "the escape \\{str_from_utf8([n]) else "?"} in a text")
+                return invalid
+            } else {
+                (mut t).push(n)
+            }
+            continue
+        }
+        (mut t).push(b)
+        if b == ch('\n') { return false }
+    }
+}
+
+// `a`, `i` or `c` after its letter: GNU's one-line form (`a text`, leading
+// blanks dropped, or `a\text`, blanks kept) or the `\` form (`a\`, a newline,
+// then the lines). A text's index in prog.texts.
+fn text_command(mut c: Cursor, mut f: Failure, mut prog: Program, mut open: Open) -> int ! {invalid} {
+    skip_blanks(mut c)
+    if c.at >= c.text.len {
+        fail(mut f, c, c.at, "expected \\ after 'a', 'c' or 'i'")
+        return invalid
+    }
+    var t = List[byte]()
+    var more = false
+    var newline = true
+    if is(c, '\\') {
+        c.at += 1
+        if c.at >= c.text.len {
+            // `a\` at the piece's end: the text is the next piece's first line.
+            more = true
+            newline = false
+        } else if is(c, '\n') {
+            c.at += 1
+        }
+    }
+    if !more { more = text_lines(mut c, mut f, mut t)? }
+    (mut prog.texts).push(t)
+    if more {
+        open.text = prog.texts.len - 1
+        open.newline = newline
+    }
+    prog.texts.len - 1
+}
+
+// A label after `:`, `b` or `t`: blanks skipped, then up to a blank, `;`,
+// `#`, `}`, a newline or the piece's end.
+fn label_text(mut c: Cursor) -> List[byte] {
+    skip_blanks(mut c)
+    var out = List[byte]()
+    while c.at < c.text.len {
+        let b = c.text[c.at]
+        if b == ch(' ') || b == ch('\t') || b == ch(';') || b == ch('#') || b == ch('}') || b == ch('\n') {
+            break
+        }
+        (mut out).push(b)
+        c.at += 1
+    }
+    out
+}
+
+fn command(mut c: Cursor, mut f: Failure, mut prog: Program, mut open: Open) -> () ! {invalid} {
     let a1 = address(mut c, mut f, mut prog)?
     var a2 = Addr { kind: NONE, line: 0, regex: -1 }
     if a1.kind != NONE {
@@ -599,7 +757,18 @@ fn command(mut c: Cursor, mut f: Failure, mut prog: Program) -> () ! {invalid} {
         fail(mut f, c, c.at, "command only uses one address")
         return invalid
     }
-    var cmd = Command { a1: a1, a2: a2, negate: negate, name: name, subst: -1, code: 0, map: -1 }
+    var cmd = Command {
+        a1: a1,
+        a2: a2,
+        negate: negate,
+        name: name,
+        subst: -1,
+        code: 0,
+        map: -1,
+        text: -1,
+        label: -1,
+        jump: -1,
+    }
     if name == ch('p') || name == ch('d') || plain_command(name) {
         end_of_command(mut c, mut f)?
     } else if name == ch('q') {
@@ -610,9 +779,44 @@ fn command(mut c: Cursor, mut f: Failure, mut prog: Program) -> () ! {invalid} {
         cmd.map = translate(mut c, mut f, mut prog)?
     } else if name == ch('s') {
         cmd.subst = subst(mut c, mut f, mut prog)?
+    } else if name == ch('a') || name == ch('i') || name == ch('c') {
+        cmd.text = text_command(mut c, mut f, mut prog, mut open)?
+    } else if name == ch('{') {
+        // The commands after it follow at once; its `}` sets where it jumps.
+        (mut open.blocks).push(prog.commands.len)
+        (mut open.pieces).push(c.expression)
     } else if name == ch('}') {
-        fail(mut f, c, c.at, "unexpected '}}'")
-        return invalid
+        if open.blocks.len == 0 {
+            fail(mut f, c, c.at, "unexpected '}}'")
+            return invalid
+        }
+        if cmd.a1.kind != NONE {
+            fail(mut f, c, c.at, "'}}' doesn't want any addresses")
+            return invalid
+        }
+        let k = open.blocks[open.blocks.len - 1]
+        open.blocks = open.blocks[0..open.blocks.len - 1]
+        open.pieces = open.pieces[0..open.pieces.len - 1]
+        prog.commands[k].jump = prog.commands.len
+        end_of_command(mut c, mut f)?
+    } else if name == ch(':') {
+        if cmd.a1.kind != NONE {
+            fail(mut f, c, c.at, ": doesn't want any addresses")
+            return invalid
+        }
+        let label = label_text(mut c)
+        if label.len == 0 {
+            fail(mut f, c, c.at, "\":\" lacks a label")
+            return invalid
+        }
+        (mut prog.labels).push(label)
+        cmd.label = prog.labels.len - 1
+    } else if name == ch('b') || name == ch('t') {
+        let label = label_text(mut c)
+        if label.len > 0 {
+            (mut prog.labels).push(label)
+            cmd.label = prog.labels.len - 1
+        }
     } else if later_command(name) {
         not_yet(mut f, c, "the command '{str_from_utf8([name]) else "?"}'")
         return invalid
@@ -628,20 +832,30 @@ fn command(mut c: Cursor, mut f: Failure, mut prog: Program) -> () ! {invalid} {
 
 /// Parse the script pieces in order into one program.
 pub fn parse(pieces: List[List[byte]], mut f: Failure) -> Program ! {invalid} {
-    var prog = Program {
-        commands: List[Command](),
-        regexes: List[Pattern](),
-        substs: List[Subst](),
-        wfiles: List[List[byte]](),
-        maps: List[List[byte]](),
-        quiet: false,
-    }
+    var prog = program_new()
+    parse_into(pieces, mut prog, mut f)?
+    prog
+}
+
+/// Parse the script pieces in order into prog. On an error prog holds what was
+/// read before it, so that its setup steps can run first: GNU sed takes them
+/// as it reads, and reports their errors before a later parse error.
+pub fn parse_into(pieces: List[List[byte]], mut prog: Program, mut f: Failure) -> () ! {invalid} {
+    var open = Open { blocks: List[int](), pieces: List[int](), text: -1, newline: false }
     var n = 0
     while n < pieces.len {
         var c = Cursor { text: copy pieces[n], at: 0, expression: n + 1 }
         // POSIX: the script's first two characters `#n` suppress the default output.
         if n == 0 && c.text.len >= 2 && c.text[0] == ch('#') && c.text[1] == ch('n') {
             prog.quiet = true
+        }
+        if open.text >= 0 {
+            if open.newline { (mut prog.texts[open.text]).push(ch('\n')) }
+            if text_lines(mut c, mut f, mut prog.texts[open.text])? {
+                open.newline = true
+            } else {
+                open.text = -1
+            }
         }
         loop {
             while is(c, ' ') || is(c, '\t') || is(c, '\n') || is(c, ';') { c.at += 1 }
@@ -650,11 +864,47 @@ pub fn parse(pieces: List[List[byte]], mut f: Failure) -> Program ! {invalid} {
                 while c.at < c.text.len && !is(c, '\n') { c.at += 1 }
                 continue
             }
-            command(mut c, mut f, mut prog)?
+            command(mut c, mut f, mut prog, mut open)?
         }
         n += 1
     }
-    prog
+    // A `\` at the script's very end is dropped; the line it ended keeps its newline.
+    if open.text >= 0 && open.newline { (mut prog.texts[open.text]).push(ch('\n')) }
+    if open.blocks.len > 0 {
+        f.text = own("unmatched '{{'")
+        f.expression = open.pieces[open.pieces.len - 1]
+        f.at = 0
+        f.positioned = true
+        return invalid
+    }
+}
+
+/// Point each `b` and `t` at its label's `:` (the last `:` of that name). The
+/// index of a command whose label is missing (the last such in the script, the
+/// one GNU sed reports), or -1.
+pub fn resolve(mut prog: Program) -> int {
+    var missing = -1
+    var i = 0
+    while i < prog.commands.len {
+        let name = prog.commands[i].name
+        let label = prog.commands[i].label
+        if (name == ch('b') || name == ch('t')) && label >= 0 {
+            let k = label_at(prog, prog.labels[label])
+            if k < 0 { missing = i } else { prog.commands[i].jump = k }
+        }
+        i += 1
+    }
+    missing
+}
+
+// The index of the last `:` named name, or -1.
+fn label_at(prog: Program, name: List[byte]) -> int {
+    var k = prog.commands.len - 1
+    while k >= 0 {
+        if prog.commands[k].name == ch(':') && same(prog.labels[prog.commands[k].label], name) { return k }
+        k -= 1
+    }
+    -1
 }
 
 /// The highest group a replacement names (0 when it names none but `&`).
