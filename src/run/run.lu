@@ -520,6 +520,10 @@ fn substitute(
     var count = 0
     var replaced = false
     let groups = script.highest_group(s) > 0
+    // The submatches of the match in hand, read only when the replacement names a
+    // group: one list made per call, not one per match (they add up over a long
+    // line under `g`).
+    var caps = List[int]()
     // The pattern space does not change until the loop ends: choose its compile once.
     let choice = re.sed_choose(st.regexes[k], mut work[k], ps, 0, ps.len)
     while from <= ps.len {
@@ -546,7 +550,6 @@ fn substitute(
         count += 1
         if count >= s.nth {
             append_range(mut out, ps, copied, span.lo)
-            var caps = List[int]()
             if groups {
                 caps = re.sed_captures(st.regexes[k], ps, 0, ps.len, span) else |e| match e {
                     steps => {
