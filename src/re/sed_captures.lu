@@ -26,6 +26,9 @@
 //   {m,n}, iterations k >= 1 of a loop with a minimum), that empty side keeps
 //   its groups, and a loop's last exit after an iteration, where the loop has
 //   room for one more, records one more: the body's first empty match;
+// - after an empty first iteration owed to the minimum (a loop with a minimum
+//   and room for a second iteration), the exit comes first, then the later
+//   iterations still run from the same place;
 // - any other repeat is that many copies of its operand in order, each
 //   optional one present when it can be, even empty; with no minimum (X{0,n},
 //   n >= 2) the most copies come first, then fewer, each count in priority
@@ -758,6 +761,15 @@ fn cap_walk(
                     let owed = inst.lower > 1
                     if !owed || cap_empty(c, re, mut st, bytes, lo, hi, inst.x, body, pc, pos)? {
                         cap_set(mut st, r, 1)
+                        if inst.lower >= 1 && (inst.upper < 0 || inst.upper > 1) {
+                            // Owed to the minimum: after this exit, the later
+                            // iterations still run from here.
+                            if st.regs[CAP_EMPTY_ANY] != 0 { cap_set(mut st, CAP_EMPTY_ANY, 0) }
+                            if inst.v == 1 && st.regs[r + 7] != st.regs[r + 6] {
+                                cap_set(mut st, r + 7, st.regs[r + 6])
+                            }
+                            cap_push(mut st, inst.x, pos)
+                        }
                         cap_mark_empty(mut st, st.regs[r + 2])
                         pc = inst.y
                         ok = true
