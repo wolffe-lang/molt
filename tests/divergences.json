@@ -260,38 +260,6 @@
   ],
   "rule": "gnu-crashes"
  },
- "capture-nested-repeat-witness-1": {
-  "case_sha256": "48d19463087f7016d4265347c0d53ded8c32b09dc109c337c776149ced4026d9",
-  "gnu": [
-   "5b5d5b61625d5b615d5b625d5b5d3c62616261623e0a",
-   "",
-   0,
-   null
-  ],
-  "molt": [
-   "5b5d5b616261625d5b615d5b6261625d5b61625d3c62616261623e0a",
-   "",
-   0,
-   null
-  ],
-  "rule": "nested-repeat-submatches"
- },
- "capture-nested-repeat-witness-2": {
-  "case_sha256": "2f4ed0ba19d341629d85cba02ec32f2d756ffbb860648295440c83b91b109ed3",
-  "gnu": [
-   "5b615d5b5d3c613e0a",
-   "",
-   0,
-   null
-  ],
-  "molt": [
-   "5b615d5b615d3c613e0a",
-   "",
-   0,
-   null
-  ],
-  "rule": "nested-repeat-submatches"
- },
  "cli-argv0-usage": {
   "case_sha256": "384c5b3d34a5733053ae70bcd2635d663fd3b6de04b05bc26296174759b6f709",
   "gnu": [
@@ -371,6 +339,38 @@
    null
   ],
   "rule": "version-text"
+ },
+ "nested-repeat-witness-copies": {
+  "case_sha256": "bd0a3c0babafb0f77ed05f5cd7404ff0a4ac344a72aa68a8e097306afe6fee63",
+  "gnu": [
+   "5b61625d5b615d5b5d3c6161623e0a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "5b61625d5b5d5b5d3c6161623e0a",
+   "",
+   0,
+   null
+  ],
+  "rule": "nested-repeat-submatches"
+ },
+ "nested-repeat-witness-star": {
+  "case_sha256": "54da570ba43f0437c523f908127901feb454269eff9adeb1449c5cad7b29370f",
+  "gnu": [
+   "5b62615d5b62615d5b5d3c62613e0a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "5b62615d5b625d5b5d3c62613e0a",
+   "",
+   0,
+   null
+  ],
+  "rule": "nested-repeat-submatches"
  },
  "option-b-refused": {
   "case_sha256": "77849802665248958c968dd6e94a77d176e55eea27941929d8be0b69f1f12864",
