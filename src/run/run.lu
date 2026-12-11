@@ -489,14 +489,17 @@ fn substitute(mut st: Run, s: script.Subst, mut ps: List[byte]) -> bool ! {fatal
     var count = 0
     var replaced = false
     let groups = script.highest_group(s) > 0
+    // The pattern space does not change until the loop ends: choose its compile once.
+    let choice = re.sed_choose(st.regexes[k], mut st.work[k], ps, 0, ps.len)
     while from <= ps.len {
-        let span = re.sed_search(
+        let span = re.sed_search_chosen(
             st.regexes[k],
             mut st.work[k],
             ps,
             0,
             ps.len,
             from,
+            choice,
         ) else |e| match e {
             none => { break },
             unsupported => {
