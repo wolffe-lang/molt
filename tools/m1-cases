@@ -3,6 +3,9 @@
 
 m1-generated.jsonl: addresses x commands x syntax x inputs x options, plus the -i form of
 each address and command.
+m1-commands.jsonl (notes/commands.md): 18 addresses x 31 commands in BRE and ERE on the
+six-line input; 31 commands x 8 inputs x 5 option sets (none, -n, -s over two files, -z,
+-u); 18 addresses x 8 inputs in BRE and ERE under -n with p; the -i form of each command.
 tests/corpus/m1-captures.jsonl: seeded patterns with groups, alternation (empty branches
 too), the repeats * + ? and intervals, and backreferences, over the bytes a and b, each in
 BRE and ERE through s/RE/[\\1]...[\\N]<&>/ (N the pattern's groups) on eight lines in one
@@ -43,6 +46,28 @@ INPUTS = [('plain', PLAIN), ('nonl', PLAIN[:-1]), ('empty', b''), ('one', b'abc\
 OPTIONS = [('', []), ('-n', ['-n'])]
 
 
+COMMANDS_DEST = ROOT / 'tests' / 'cases' / 'm1-commands.jsonl'
+# The M1 commands' slices (notes/commands.md): 18 addresses, 31 commands, 8 inputs, 5 option sets.
+ADDRESSES_M1 = ADDRESSES + [('zero-to-re', '0,/b/'), ('step1-2', '1~2'), ('step0-3', '0~3'), ('plus2', '2,+2'),
+                            ('mult4', '2,~4'), ('re-plus1', '/c/,+1'), ('not-last', '$!'), ('not-line2', '2!')]
+# All tags lowercase where they could fold together: case names may not differ only in case.
+COMMANDS_M1 = COMMANDS + [('q', 'q', 'q'), ('q5', 'q5', 'q5'), ('eq', '=', '='),
+                          ('y', 'y/abc/xyz/', 'y/abc/xyz/'), ('a-line', 'a foo', 'a foo'),
+                          ('i-line', 'i foo', 'i foo'), ('c-line', 'c foo', 'c foo'),
+                          ('a-escape', 'a\\\nfoo', 'a\\\nfoo'), ('next', 'n', 'n'), ('next-append', 'N', 'N'),
+                          ('delete-first', 'D', 'D'), ('print-first', 'P', 'P'), ('hold-get-append', 'h;G', 'h;G'),
+                          ('hold-append-exchange', 'H;x', 'H;x'), ('get', 'g', 'g'), ('get-append', 'G', 'G'),
+                          ('exchange', 'x', 'x'), ('join-print-delete', 'N;P;D', 'N;P;D'),
+                          ('block', '{p;p}', '{p;p}'), ('branch-label', 'bx;p;:x', 'bx;p;:x'),
+                          ('test-label', 's/b/X/;tx;s/$/!/;:x', 's/b/X/;tx;s/$/!/;:x'),
+                          ('comment', 'p # c', 'p # c')]
+INPUTS_M1 = INPUTS + [('crlf', b'abc\r\nbcd\r\n'), ('high', b'\xe9b\xff\nb\x80\n'), ('blank', b'\n\nb\n\n')]
+SECOND = b'b\nyb\n'
+OPTIONS_M1 = [('none', [], False), ('n', ['-n'], False), ('s', ['-s'], True), ('z', ['-z'], False),
+              ('u', ['-u'], False)]
+COMMANDS_FLOOR = 2 * 18 * 31 + 31 * 8 * 5 + 2 * 18 * 8 + 31
+
+
 def payload(b):
     if all(0x20 <= c < 0x7f or c == 0x0a for c in b):
         return {'text': b.decode('ascii')}
@@ -61,6 +86,36 @@ def cases():
                                    stdin={'text': ''}, files={'in': payload(data)}, section='m1-generated')
                 yield dict(name=stem + '-inplace', argv=['-i'] + flags + [script, 'in'], stdin={'text': ''},
                            files={'in': payload(PLAIN)}, tree=True, section='m1-generated')
+
+
+def command_cases():
+    """addresses x commands (BRE and ERE, the six-line input), commands x inputs x option sets (no address),
+    addresses x inputs (`-n` with `p`, BRE and ERE), and the -i form of each command on the six-line input."""
+    for syntax, flags in SYNTAXES:
+        for address_tag, address in ADDRESSES_M1:
+            for command_tag, bre, ere in COMMANDS_M1:
+                yield dict(name='m1c-ac-%s-%s-%s' % (syntax, address_tag, command_tag),
+                           argv=flags + [address + (ere if flags else bre), 'in'], stdin={'text': ''},
+                           files={'in': payload(PLAIN)}, section='m1-commands')
+    for command_tag, bre, _ in COMMANDS_M1:
+        for input_tag, data in INPUTS_M1:
+            for option_tag, option, two in OPTIONS_M1:
+                files = {'in': payload(data)}
+                operands = ['in']
+                if two:
+                    files['in2'] = payload(SECOND)
+                    operands = ['in', 'in2']
+                yield dict(name='m1c-cio-%s-%s-%s' % (command_tag, input_tag, option_tag),
+                           argv=option + [bre] + operands, stdin={'text': ''}, files=files, section='m1-commands')
+    for syntax, flags in SYNTAXES:
+        for address_tag, address in ADDRESSES_M1:
+            for input_tag, data in INPUTS_M1:
+                yield dict(name='m1c-ai-%s-%s-%s' % (syntax, address_tag, input_tag),
+                           argv=flags + ['-n', address + 'p', 'in'], stdin={'text': ''},
+                           files={'in': payload(data)}, section='m1-commands')
+    for command_tag, bre, _ in COMMANDS_M1:
+        yield dict(name='m1c-i-%s' % command_tag, argv=['-i', bre, 'in'], stdin={'text': ''},
+                   files={'in': payload(PLAIN)}, tree=True, section='m1-commands')
 
 
 class Seeded:
@@ -195,11 +250,13 @@ def main():
     ap.add_argument('--write', action='store_true')
     a = ap.parse_args()
     rows = list(cases())
+    command_rows = list(command_cases())
     capture_rows = list(capture_cases())
-    names = [c['name'] for c in rows + capture_rows]
+    names = [c['name'].lower() for c in rows + command_rows + capture_rows]
     if len(set(names)) != len(names):
-        raise SystemExit('m1-cases: STOP two generated cases share a name')
-    for dest, made, floor in ((DEST, rows, FLOOR), (CAPTURE_DEST, capture_rows, CAPTURE_FLOOR)):
+        raise SystemExit('m1-cases: STOP two generated cases share a name, ignoring case')
+    for dest, made, floor in ((DEST, rows, FLOOR), (COMMANDS_DEST, command_rows, COMMANDS_FLOOR),
+                              (CAPTURE_DEST, capture_rows, CAPTURE_FLOOR)):
         if len(made) != floor:
             raise SystemExit('m1-cases: STOP %s has %d cases, the floor %d'
                              % (dest.relative_to(ROOT), len(made), floor))
@@ -210,6 +267,11 @@ def main():
             raise SystemExit('m1-cases: STOP %s is stale: run tools/m1-cases --write' % dest.relative_to(ROOT))
     print('m1-cases: %d cases: %d addresses x %d commands x %d syntaxes x (%d inputs x %d option sets + -i)'
           % (len(rows), len(ADDRESSES), len(COMMANDS), len(SYNTAXES), len(INPUTS), len(OPTIONS)), flush=True)
+    print('m1-cases: %d command cases: %d addresses x %d commands x %d syntaxes, %d commands x %d inputs x %d'
+          ' option sets, %d addresses x %d inputs x %d syntaxes, %d -i'
+          % (len(command_rows), len(ADDRESSES_M1), len(COMMANDS_M1), len(SYNTAXES), len(COMMANDS_M1),
+             len(INPUTS_M1), len(OPTIONS_M1), len(ADDRESSES_M1), len(INPUTS_M1), len(SYNTAXES), len(COMMANDS_M1)),
+          flush=True)
     print('m1-cases: %d capture cases: %d seeded patterns x %d syntaxes, %d lines each'
           % (len(capture_rows), CAPTURE_PATTERNS, len(SYNTAXES), len(CAPTURE_LINES)), flush=True)
     return 0
