@@ -297,6 +297,7 @@ fn sed_ruled_out(
     hi: int,
     from: int,
 ) -> bool {
+    if from > lo && from >= hi { return true }
     if from > lo { return prefilter_result(re, ws, bytes, from, hi) < 0 }
     let filtered = prefilter_result(re, ws, bytes, lo, hi)
     if filtered < 0 { return true }
