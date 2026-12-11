@@ -33,7 +33,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEST = ROOT / 'tests' / 'cases' / 'm1-generated.jsonl'
 FLOOR = 1980
 CAPTURE_DEST = ROOT / 'tests' / 'corpus' / 'm1-captures.jsonl'
-CAPTURE_PATTERNS = 250
+CAPTURE_PATTERNS = 2500
 CAPTURE_FLOOR = 2 * CAPTURE_PATTERNS
 CAPTURE_LINES = ['', 'a', 'b', 'ab', 'ba', 'aab', 'abba', 'babab']
 
