@@ -69,7 +69,10 @@ fn test_star_gives_back_an_inner_empty_iteration() {
 
 fn test_empty_branch_goes_last_at_each_node() {
     assert(cap_group("(b+a+||b*)(.?)*.", true, "ba", 1) == "0,0", "the empty branch before b*")
-    assert(cap_group("((||.)?|(.)|a){{2}}b", true, "ab", 1) == "0,1", "the inner . ahead of the empty")
+    assert(
+        cap_group("((||.)?|(.)|a){{2}}b", true, "ab", 1) == "0,1",
+        "the inner . ahead of the empty",
+    )
 }
 
 fn test_side_paths_after_an_empty_one_wait() {

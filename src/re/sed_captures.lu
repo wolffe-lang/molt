@@ -337,7 +337,11 @@ fn cap_walk(
                     ok = true
                 }
             } else if op == CAP_COPIES {
-                pc = if st.regs[CAP_LOOPS + 2 * inst.arg] < st.regs[CAP_LOOPS + 2 * inst.arg + 1] then inst.x else inst.y
+                pc = if st.regs[CAP_LOOPS + 2 * inst.arg] < st.regs[CAP_LOOPS + 2 * inst.arg + 1] {
+                    inst.x
+                } else {
+                    inst.y
+                }
                 ok = true
             } else if op == CAP_COPIES_END {
                 cap_set(mut st, CAP_LOOPS + 2 * inst.arg, st.regs[CAP_LOOPS + 2 * inst.arg] + 1)
