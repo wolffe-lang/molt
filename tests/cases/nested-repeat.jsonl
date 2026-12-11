@@ -29,3 +29,5 @@
 {"name":"nested-repeat-keep-4","argv":["-E","s/((b|a*)+){2}/[\\1][\\2]<&>/"],"stdin":{"text":"bb\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-keep-5","argv":["-E","s/(a(b*)*)*/[\\1][\\2]<&>/"],"stdin":{"text":"abb\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-keep-6","argv":["-E","s/(x(.*|a+)+){1,2}/[\\1][\\2]<&>/"],"stdin":{"text":"xxb\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-witness-copies","argv":["-E","s/((a*|())+|bb{1,2}|a.){2,4}/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"aab\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-witness-star","argv":["-E","s/(a?((b*){0,2})+|a*)*/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"ba\n"},"section":"nested-repeat"}
