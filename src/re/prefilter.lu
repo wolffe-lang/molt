@@ -178,7 +178,7 @@ fn literal_proof_at(p: Parser, options: Options, root: int) -> LiteralProof {
         if n.op == ALT_NODE {
             let a = copy proofs[n.a]
             let b = copy proofs[n.b]
-            proof.required = literal_common(a.required, b.required, 0)
+            proof.required = copy a.required
             proof.prefix = literal_common(a.prefix, b.prefix, 1)
             proof.suffix = literal_common(a.suffix, b.suffix, 2)
             proof.exact = a.exact &&
