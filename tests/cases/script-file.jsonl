@@ -1,3 +1,31 @@
 {"name":"script-file-f-file","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"#n\ns/a/b/p\n"}},"section":"script-file"}
 {"name":"script-file-f-stdin","argv":["-f","-","in"],"stdin":{"text":"s/a/b/\n"},"files":{"in":{"text":"a\n"}},"section":"script-file"}
 {"name":"script-file-f-char","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"p\ns/a\n"}},"section":"script-file"}
+{"name":"script-file-e-numbered-alone","argv":["-e","p","-f","s","-e","k"],"stdin":{"text":"a\n"},"files":{"s":{"text":"p;p\n"}},"section":"script-file"}
+{"name":"script-file-unmatched-brace-line","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"\n\n1{\n"}},"section":"script-file"}
+{"name":"script-file-unmatched-brace-inner","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"1{\n2{\n}\n"}},"section":"script-file"}
+{"name":"script-file-brace-closed-in-e","argv":["-f","s","-e","}"],"stdin":{"text":"a\nb\n"},"files":{"s":{"text":"1{\n"}},"section":"script-file"}
+{"name":"script-file-brace-from-e","argv":["-e","1{","-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"p;p\n"}},"section":"script-file"}
+{"name":"script-file-text-into-e","argv":["-f","s","-e","foo"],"stdin":{"text":"a\nb\n"},"files":{"s":{"text":"1a\\"}},"section":"script-file"}
+{"name":"script-file-text-ends-with-file","argv":["-f","s","-e","foo"],"stdin":{"text":"a\nb\n"},"files":{"s":{"text":"1a\\\n"}},"section":"script-file"}
+{"name":"script-file-text-escaped-end","argv":["-f","s","-e","p"],"stdin":{"text":"a\nb\n"},"files":{"s":{"text":"1a\\\nx\\\n"}},"section":"script-file"}
+{"name":"script-file-missing","argv":["-f","nonexistent"],"stdin":{"text":"a\n"},"section":"script-file"}
+{"name":"script-file-missing-before-version","argv":["-f","nonexistent","--version"],"stdin":{"text":"a\n"},"section":"script-file"}
+{"name":"script-file-e-error-before-missing","argv":["-e","k","-f","nonexistent"],"stdin":{"text":"a\n"},"section":"script-file"}
+{"name":"script-file-w-before-missing","argv":["-e","s/x/y/w out","-f","nonexistent"],"stdin":{"text":"a\n"},"tree":true,"section":"script-file"}
+{"name":"script-file-hash-n-not-first","argv":["-e","p","-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"#n\np\n"}},"section":"script-file"}
+{"name":"script-file-regex-line","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"s/\\(/x/\n"}},"section":"script-file"}
+{"name":"script-file-reference-line","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"p\n\ns/a/\\1/\n"}},"section":"script-file"}
+{"name":"script-file-y-line","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"y/ab/x/\n"}},"section":"script-file"}
+{"name":"script-file-w-name-line","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"s/a/b/w\n"}},"section":"script-file"}
+{"name":"script-file-label-line","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":":\n"}},"section":"script-file"}
+{"name":"script-file-close-brace-line","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"/x/{\np\n}\n}\n"}},"section":"script-file"}
+{"name":"script-file-comment-then-error","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"p # c\n1a\\\nfoo\nk\n"}},"section":"script-file"}
+{"name":"script-file-stdin-error","argv":["-f","-","in"],"stdin":{"text":"p\nk\n"},"files":{"in":{"text":"a\n"}},"section":"script-file"}
+{"name":"script-file-long","argv":["--file=s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"s/a/b/\n"}},"section":"script-file"}
+{"name":"script-file-cluster","argv":["-fs"],"stdin":{"text":"a\n"},"files":{"s":{"text":"s/a/b/\n"}},"section":"script-file"}
+{"name":"script-file-n-cluster","argv":["-nf","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"p\n"}},"section":"script-file"}
+{"name":"script-file-missing-argument","argv":["-f"],"stdin":{"text":"a\n"},"section":"script-file"}
+{"name":"script-file-empty","argv":["-f","e"],"stdin":{"text":"a\n"},"files":{"e":{"text":""}},"section":"script-file"}
+{"name":"script-file-last-line-no-newline","argv":["-f","s"],"stdin":{"text":"a\n"},"files":{"s":{"text":"p\ns/a/b/"}},"section":"script-file"}
+{"name":"script-file-no-operand-script","argv":["-f","s","p"],"stdin":{"text":""},"files":{"s":{"text":"s/a/b/\n"},"p":{"text":"a\n"}},"section":"script-file"}
