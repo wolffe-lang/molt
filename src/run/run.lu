@@ -258,7 +258,8 @@ pub fn submatch_path_message(program: str) -> str {
     "{program}: no choice of submatches fits this match (a backreference under a repeat); this is not supported yet"
 }
 
-/// The state of one run: compiled regexes, range state, outputs.
+/// The state of one run: compiled regexes, range state, outputs, the hold
+/// space and the facts of the line last read.
 pub struct Run {
     prog: script.Program,
     regexes: List[re.SedRegex],
@@ -272,6 +273,17 @@ pub struct Run {
     wouts: List[int],
     program: str,
     status: int,
+    hold: List[byte],
+    /// The number of the line last read (per file under -s and -i).
+    line: int,
+    /// Whether the line last read is the last of its stream.
+    last: bool,
+    /// Whether the line last read ended with a newline.
+    newline: bool,
+    /// `q`'s exit status once a `q` ran; -1 before.
+    exit: int,
+    /// POSIXLY_CORRECT: `n` and `N` at the end of input print nothing.
+    posix: bool,
 }
 
 fn regex_for(mut st: Run, index: int) -> int {
@@ -423,41 +435,149 @@ fn write_out(mut st: Run, index: int, ps: List[byte], newline: bool) -> () ! {fa
     }
 }
 
-/// One cycle on one line: run the commands, then print the pattern space
-/// unless -n or `d`. `out` is the index of the output in st.outs.
-pub fn cycle(
-    mut st: Run,
-    line_bytes: List[byte],
-    newline: bool,
-    line: int,
-    last: bool,
-    out: int,
-) -> () ! {fatal} {
-    var ps = copy line_bytes
+// How a cycle ends.
+// The script's end: print the pattern space unless -n, then the next cycle.
+const NEXT: int = 0
+// `d`, or `D` with no newline: no print, then the next cycle.
+const DELETE: int = 1
+// `D` with a newline: no print, and the next cycle starts without reading.
+const RESTART: int = 2
+// `q`, or `n` and `N` at the end of input: print unless -n, then stop.
+const STOP: int = 3
+// `n` and `N` at the end of input under POSIXLY_CORRECT: stop, printing nothing.
+const STOP_QUIET: int = 4
+
+// Read the stream's next line into ps, and note its number, whether it ended
+// with a newline and whether it is the last. False at the end of the stream.
+fn read(mut st: Run, mut r: Reader, separate: bool, mut ps: List[byte]) -> bool ! {fatal} {
+    var line = List[byte]()
+    let newline = next_line(mut r, separate, mut line) else |e| match e {
+        end => { return false },
+        fatal => {
+            st.status = 4
+            return fatal
+        },
+    }
+    st.line += 1
+    st.newline = newline
+    var more = false
+    if separate {
+        more = more_in_file(mut r) else |_| {
+            st.status = 4
+            return fatal
+        }
+    } else {
+        more = more_anywhere(mut r) else |_| {
+            st.status = 4
+            return fatal
+        }
+    }
+    st.last = !more
+    ps = line
+    true
+}
+
+fn first_newline(ps: List[byte]) -> int {
+    var k = 0
+    while k < ps.len {
+        if ps[k] == 10 as byte { return k }
+        k += 1
+    }
+    -1
+}
+
+// Run the commands on ps once; how the cycle ends.
+fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[byte]) -> int ! {fatal} {
     var i = 0
     while i < st.prog.commands.len {
-        if selected(mut st, i, ps, line, last)? {
+        if selected(mut st, i, ps, st.line, st.last)? {
             let cmd = copy st.prog.commands[i]
-            if cmd.name == ch('p') {
-                write_out(mut st, out, ps, newline)?
-            } else if cmd.name == ch('d') {
-                return
-            } else if cmd.name == ch('s') {
+            let n = cmd.name
+            if n == ch('p') {
+                write_out(mut st, out, ps, st.newline)?
+            } else if n == ch('d') {
+                return DELETE
+            } else if n == ch('s') {
                 let s = copy st.prog.substs[cmd.subst]
                 if substitute(mut st, s, mut ps)? {
-                    if s.print { write_out(mut st, out, ps, newline)? }
-                    if s.wfile >= 0 { write_out(mut st, st.wouts[s.wfile], ps, newline)? }
+                    if s.print { write_out(mut st, out, ps, st.newline)? }
+                    if s.wfile >= 0 { write_out(mut st, st.wouts[s.wfile], ps, st.newline)? }
+                }
+            } else if n == ch('q') {
+                st.exit = cmd.code
+                return STOP
+            } else if n == ch('=') {
+                var number = List[byte]()
+                for b in "{st.line}".bytes() { (mut number).push(b) }
+                write_out(mut st, out, number, true)?
+            } else if n == ch('h') {
+                st.hold = copy ps
+            } else if n == ch('H') {
+                (mut st.hold).push(10 as byte)
+                append_range(mut st.hold, ps, 0, ps.len)
+            } else if n == ch('g') {
+                ps = copy st.hold
+            } else if n == ch('G') {
+                (mut ps).push(10 as byte)
+                append_range(mut ps, st.hold, 0, st.hold.len)
+            } else if n == ch('x') {
+                let held = copy st.hold
+                st.hold = copy ps
+                ps = held
+            } else if n == ch('n') {
+                if st.last { return if st.posix then STOP_QUIET else STOP }
+                if !st.quiet { write_out(mut st, out, ps, st.newline)? }
+                if !read(mut st, mut r, separate, mut ps)? { return STOP_QUIET }
+            } else if n == ch('N') {
+                if st.last { return if st.posix then STOP_QUIET else STOP }
+                var next = List[byte]()
+                if !read(mut st, mut r, separate, mut next)? { return STOP }
+                (mut ps).push(10 as byte)
+                append_range(mut ps, next, 0, next.len)
+            } else if n == ch('D') {
+                let k = first_newline(ps)
+                if k < 0 { return DELETE }
+                ps = ps[k + 1..ps.len]
+                return RESTART
+            } else if n == ch('P') {
+                let k = first_newline(ps)
+                let end = if k < 0 then ps.len else k
+                write_out(mut st, out, ps[0..end], if k < 0 then st.newline else true)?
+            } else if n == ch('y') {
+                let map = copy st.prog.maps[cmd.map]
+                var k = 0
+                while k < ps.len {
+                    ps[k] = map[ps[k] as int]
+                    k += 1
                 }
             }
         }
         i += 1
     }
-    if !st.quiet { write_out(mut st, out, ps, newline)? }
+    NEXT
+}
+
+// Run the script over one stream until it or a `q` ends: each cycle reads a
+// line (unless `D` restarted it), runs the commands and prints the pattern
+// space unless -n or the commands said otherwise.
+fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} {
+    var ps = List[byte]()
+    var reread = true
+    loop {
+        if reread {
+            if !read(mut st, mut r, separate, mut ps)? { return }
+        }
+        reread = true
+        let end = commands(mut st, mut r, separate, out, mut ps)?
+        if (end == NEXT || end == STOP) && !st.quiet { write_out(mut st, out, ps, st.newline)? }
+        if end == RESTART { reread = false }
+        if end == STOP || end == STOP_QUIET { return }
+    }
 }
 
 /// Set a run up: compile every regex (GNU's message and position on an error)
 /// and open every w file. The status is nonzero when it could not be set up.
-pub fn run_new(take prog: script.Program, extended: bool, quiet: bool, program: str) -> Run {
+pub fn run_new(take prog: script.Program, extended: bool, quiet: bool, posix: bool, program: str) -> Run {
     let all_quiet = quiet || prog.quiet
     var st = Run {
         prog: prog,
@@ -470,6 +590,12 @@ pub fn run_new(take prog: script.Program, extended: bool, quiet: bool, program: 
         wouts: List[int](),
         program: program,
         status: 0,
+        hold: List[byte](),
+        line: 0,
+        last: false,
+        newline: true,
+        exit: -1,
+        posix: posix,
     }
     var i = 0
     while i < st.prog.commands.len {
@@ -557,18 +683,13 @@ pub fn finish(mut st: Run) {
 }
 
 /// Run over one file as its own stream, writing to st.outs[out]: the -i
-/// stream. False when the run must stop (a read or write error).
+/// stream. False when the run must stop (a read or write error); after a `q`
+/// the file is finished and st.exit says the run is over.
 pub fn stream_file(mut st: Run, name: List[byte], out: int) -> bool {
     var r = reader_new([copy name], st.program)
     if next_file(mut r) {
-        var line_no = 0
-        loop {
-            var line = List[byte]()
-            let newline = next_line(mut r, true, mut line) else |_| { break }
-            line_no += 1
-            let last = !(more_in_file(mut r) else |_| { break })
-            cycle(mut st, line, newline, line_no, last, out) else |_| { break }
-        }
+        st.line = 0
+        cycles(mut st, mut r, true, out) else |_| {}
     }
     // Closed here, before the caller renames over the file: GNU sed closes each
     // input first, so its inode is free for the next file's temporary one.
@@ -580,25 +701,12 @@ pub fn stream_file(mut st: Run, name: List[byte], out: int) -> bool {
 /// Run over the input as one stream, or with `separate` one stream per file.
 pub fn stream(mut st: Run, mut r: Reader, separate: bool) {
     if !separate {
-        var line_no = 0
-        loop {
-            var line = List[byte]()
-            let newline = next_line(mut r, false, mut line) else |_| { break }
-            line_no += 1
-            let last = !(more_anywhere(mut r) else |_| { break })
-            cycle(mut st, line, newline, line_no, last, 0) else |_| { break }
-        }
+        cycles(mut st, mut r, false, 0) else |_| {}
     } else {
         while next_file(mut r) {
-            var line_no = 0
-            loop {
-                var line = List[byte]()
-                let newline = next_line(mut r, true, mut line) else |_| { break }
-                line_no += 1
-                let last = !(more_in_file(mut r) else |_| { break })
-                cycle(mut st, line, newline, line_no, last, 0) else |_| { break }
-            }
-            if r.status == 4 || st.status == 4 { break }
+            st.line = 0
+            cycles(mut st, mut r, true, 0) else |_| {}
+            if r.status == 4 || st.status == 4 || st.exit >= 0 { break }
         }
     }
     if r.status > st.status { st.status = r.status }
