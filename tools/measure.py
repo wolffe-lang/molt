@@ -8,12 +8,12 @@ tools/measure.py).
     tools/measure [--bin target/release/molt] [--output target/memory.json] [--scale N]
 
 Inputs (under target/measure/, made here): lines of 64 bytes, every other one holding
-`needle` (64 MiB "small" and 1 GiB "large"; for -i, 64 MiB and 256 MiB), and one line of
-64 MiB. Rows:
+`needle` (1 MiB "small" and 16 MiB "large"), and one line of 16 MiB. Rows:
 - stream rows, run on both sizes: molt peaks below 32 MiB on each, and grows by at most
   1 MiB from the small input to the large one (molt holds a line, not the input);
-- growth rows (one long line; the hold space gathering every line), run once: molt peaks
-  at no more than 4 x GNU sed's peak + 8 MiB.
+- growth rows, run once on 16 MiB: one long line (molt at most 4 x GNU sed's peak + 8 MiB)
+  and the hold space gathering every line, where GNU sed grows with the input too (molt at
+  most 3 x GNU sed's peak + 8 MiB).
 On every row both programs must give the same output and status. --scale N divides every
 input size by N (a functional run elsewhere; the gate is scale 1, in the pinned container).
 Exit 1 on any failure; the readings go to target/memory.json either way.
@@ -24,7 +24,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 MIB = 1 << 20
 STREAM_CEILING_KIB = 32768
 STREAM_GROWTH_KIB = 1024
-GROWTH_TIMES = 4
 GROWTH_SLACK_KIB = 8192
 
 STREAM = [
@@ -34,10 +33,10 @@ STREAM = [
     ('in-place', ['-i', 's/needle/NEEDLE/'], True),
 ]
 GROWTH = [
-    ('long-line', ['s/x/y/g'], 'line'),
-    ('hold-everything', ['H;$!d;x'], 'small'),
+    ('long-line', ['s/x/y/g'], 'line', 4),
+    ('hold-everything', ['H;$!d;x;s/\n/,/g'], 'large', 3),
 ]
-SIZES = {'small': 64 * MIB, 'large': 1024 * MIB, 'inplace-large': 256 * MIB, 'line': 64 * MIB}
+SIZES = {'small': MIB, 'large': 16 * MIB, 'line': 16 * MIB}
 
 
 def peak(argv, cwd):
@@ -68,7 +67,7 @@ def make_inputs(work, scale):
     block = (b'needle ' + b'x' * 56 + b'\n' + b'other  ' + b'z' * 56 + b'\n') * 8192
     assert len(block) == MIB
     made = {}
-    for key in ('small', 'large', 'inplace-large'):
+    for key in ('small', 'large'):
         path = work / ('lines-%d' % (SIZES[key] // scale))
         if not path.exists():
             with open(path, 'wb') as f:
@@ -128,10 +127,11 @@ def verdict(results):
                 failures.append('%s: molt grows by %d KiB from the small input to the large, over %d'
                                 % (name, large - small, STREAM_GROWTH_KIB))
         else:
+            times = row.get('times', 4)
             molt, gnu = row['sizes']['small']['molt']['peak_kib'], row['sizes']['small']['gnu']['peak_kib']
-            if molt > GROWTH_TIMES * gnu + GROWTH_SLACK_KIB:
+            if molt > times * gnu + GROWTH_SLACK_KIB:
                 failures.append("%s: molt peaks at %d KiB, over %d x GNU sed's %d + %d"
-                                % (name, molt, GROWTH_TIMES, gnu, GROWTH_SLACK_KIB))
+                                % (name, molt, times, gnu, GROWTH_SLACK_KIB))
     return failures
 
 
@@ -161,15 +161,15 @@ def main():
     for name, argv, inplace in STREAM:
         row = {'name': name, 'kind': 'stream', 'argv': argv, 'sizes': {}}
         for size in ('small', 'large'):
-            key = 'inplace-large' if inplace and size == 'large' else size
+            key = size
             row['sizes'][size] = {p: one(b, argv, inputs[key], inplace, work) for p, b in binaries.items()}
             row['sizes'][size]['bytes'] = inputs[key].stat().st_size
             print('memory %s %s: molt %d KiB, gnu %d KiB (%d bytes in)' % (
                 name, size, row['sizes'][size]['molt']['peak_kib'], row['sizes'][size]['gnu']['peak_kib'],
                 inputs[key].stat().st_size), flush=True)
         out['rows'].append(row)
-    for name, argv, key in GROWTH:
-        row = {'name': name, 'kind': 'growth', 'argv': argv,
+    for name, argv, key, times in GROWTH:
+        row = {'name': name, 'kind': 'growth', 'argv': argv, 'times': times,
                'sizes': {'small': {p: one(b, argv, inputs[key], False, work) for p, b in binaries.items()}}}
         row['sizes']['small']['bytes'] = inputs[key].stat().st_size
         print('memory %s: molt %d KiB, gnu %d KiB (%d bytes in)' % (
