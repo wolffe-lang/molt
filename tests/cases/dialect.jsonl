@@ -54,3 +54,11 @@
 {"name":"dialect-bel-ere","argv":["-E","s/\\a/[&]/"],"stdin":{"base64":"YQdiCmFiCg=="},"section":"dialect"}
 {"name":"dialect-bel-bracket","argv":["s/[\\a]/[&]/"],"stdin":{"base64":"YQdiCmFiCg=="},"section":"dialect"}
 {"name":"dialect-bel-address","argv":["-n","/\\a/p"],"stdin":{"base64":"YQdiCmFiCg=="},"section":"dialect"}
+{"name":"dialect-ere-repeat-after-word-boundary","argv":["-E","s/a\\b+/[&]/"],"stdin":{"text":"ab a\nb\n"},"section":"dialect"}
+{"name":"dialect-ere-repeat-after-not-boundary","argv":["-E","s/\\B*/[&]/"],"stdin":{"text":"ab a\nb\n"},"section":"dialect"}
+{"name":"dialect-ere-repeat-after-word-start","argv":["-E","s/\\<*/[&]/"],"stdin":{"text":"ab a\nb\n"},"section":"dialect"}
+{"name":"dialect-ere-repeat-after-word-end","argv":["-E","s/\\>?/[&]/"],"stdin":{"text":"ab a\nb\n"},"section":"dialect"}
+{"name":"dialect-ere-repeat-after-buffer-start","argv":["-E","s/\\`*/[&]/"],"stdin":{"text":"ab a\nb\n"},"section":"dialect"}
+{"name":"dialect-ere-repeat-after-buffer-end","argv":["-E","s/\\'{2}/[&]/"],"stdin":{"text":"ab a\nb\n"},"section":"dialect"}
+{"name":"dialect-ere-repeat-after-word-char","argv":["-E","s/\\w*/[&]/"],"stdin":{"text":"ab a\nb\n"},"section":"dialect"}
+{"name":"dialect-bre-repeat-after-word-boundary","argv":["s/\\b*/[&]/"],"stdin":{"text":"ab a\nb\n"},"section":"dialect"}
