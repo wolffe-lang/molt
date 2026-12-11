@@ -7,7 +7,8 @@ Shape of wolffe-lang/scent bc3be25a tools/oracle.py; own code.
     tools/oracle --root [--bin target/native/molt] [--only GLOB]
 
 Each case in tests/cases/*.jsonl (one JSON object a line) names `argv` (after argv[0]),
-and may give `stdin` and `files` ({"text": …} or {"base64": …}, optional "mode"; or
+and may give `stdin` and `files` ({"text": …} or {"base64": …}, each with an optional
+"repeat": N for that many copies of it, and for a file an optional "mode"; or
 {"kind": "dir"}, {"kind": "symlink", "target": …} or {"kind": "hardlink", "target": an
 earlier file}), `env`, `fsize` (a file-size limit in bytes, with SIGXFSZ ignored, so a
 write past it fails), `tree: true` to compare the directory after the run, and
@@ -68,8 +69,8 @@ def refuse(text):
 
 def data(spec):
     if 'base64' in spec:
-        return base64.b64decode(spec['base64'])
-    return spec.get('text', '').encode()
+        return base64.b64decode(spec['base64']) * spec.get('repeat', 1)
+    return spec.get('text', '').encode() * spec.get('repeat', 1)
 
 
 def prepare(work, case, owners=False):
