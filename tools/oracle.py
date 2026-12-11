@@ -4,6 +4,7 @@
 Shape of wolffe-lang/scent bc3be25a tools/oracle.py; own code.
 
     tools/oracle [--bin target/native/molt] [--only GLOB] [--field [--cases DIR]]
+    tools/oracle --root [--bin target/native/molt] [--only GLOB]
 
 Each case in tests/cases/*.jsonl (one JSON object a line) names `argv` (after argv[0]),
 and may give `stdin` and `files` ({"text": …} or {"base64": …}, optional "mode"; or
@@ -35,12 +36,25 @@ against .oracle/sed, and refuses to compare any case while molt-oracle.toml's
 binary_sha256 is empty or .oracle/sed is not that binary. --field compares with a local
 GNU sed (`gsed`, or $MOLT_FIELD_SED) and never gates; only it may read another case
 directory (`--cases tests/corpus`, a corpus kept out of the gate).
+
+--root is the root leg: the cases in tests/root/, run as root in the pinned container
+(tools/in-container --root), against the pinned binary. Those cases, and only those, may give
+a file an `owner` ([uid, gid]), the case directory an owner and mode (`dir`: {"owner": …,
+"mode": …}), and `run_as` ([uid, gid]: the programs run as that user with no other group;
+as root when absent); their trees name each entry's uid:gid. Both programs are copied into a
+scratch directory in the container's own /tmp, where the cases run too, so a user can reach
+them and nothing root-owned is left in the checkout; only summary.json and the diffs go to
+target/oracle-root/, handed to the checkout's owner. Case names are unique across tests/cases
+and tests/root.
 """
 import argparse, base64, fnmatch, hashlib, json, os, pathlib, re, resource, shutil, signal, stat, subprocess, sys
+import tempfile
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TEMP = re.compile(r'(/sed)[A-Za-z0-9]{6}(:)')
+TEMP = re.compile(r'(/sed)[A-Za-z0-9]{6}([: ])')
+TEMP_LINES = ('temporary file', "couldn't write", 'cannot rename')
+OWNER_KEYS = ('run_as', 'dir')
 
 
 class SetupRefused(Exception):
@@ -58,13 +72,31 @@ def data(spec):
     return spec.get('text', '').encode()
 
 
-def prepare(work, case):
+def prepare(work, case, owners=False):
     work.mkdir(parents=True)
     for name, spec in case.get('files', {}).items():
         try:
             make(work, name, spec)
+            if owners and 'owner' in spec:
+                own(work / name, spec)
         except OSError as e:
             raise SetupRefused('%s: %s' % (name.encode('utf-8', 'surrogateescape').decode('latin-1'), e.strerror))
+    if owners and 'dir' in case:
+        try:
+            os.chown(work, *case['dir']['owner'])
+            work.chmod(case['dir']['mode'])
+        except OSError as e:
+            raise SetupRefused('the case directory: %s' % e.strerror)
+
+
+def own(path, spec):
+    """Give a made file its owner, then its mode again: an owner change clears set-user-ID."""
+    if spec.get('kind') == 'symlink':
+        os.lchown(path, *spec['owner'])
+        return
+    os.chown(path, *spec['owner'])
+    if spec.get('kind') != 'hardlink':
+        path.chmod(spec.get('mode', 0o755 if spec.get('kind') == 'dir' else 0o644))
 
 
 def make(work, name, spec):
@@ -93,7 +125,7 @@ def inodes(work):
     return seen
 
 
-def tree(work, before):
+def tree(work, before, owners=False):
     out = []
     for path in sorted(work.rglob('*')):
         st = path.lstat()
@@ -109,6 +141,8 @@ def tree(work, before):
                 entry += ['file', 'unreadable: ' + e.strerror]
         names = before.get((st.st_dev, st.st_ino))
         entry += [st.st_nlink, 'was ' + ','.join(names) if names else 'new']
+        if owners:
+            entry.append('%d:%d' % (st.st_uid, st.st_gid))
         out.append(entry)
     return out
 
@@ -149,23 +183,26 @@ def drain(fd):
     return rest
 
 
-def run(binary, case, work):
-    prepare(work, case)
+def run(binary, case, work, owners=False):
+    prepare(work, case, owners)
     before = inodes(work)
     env = {'PATH': os.defpath, 'HOME': str(work.parent), 'LC_ALL': 'C', 'SHELL': '/bin/sh', 'TERM': 'dumb'}
     env.update(case.get('env', {}))
     given = data(case.get('stdin', {}))
     feed = dict(stdin=stdin_pipe(given)) if case.get('stdin_rest') else dict(input=given)
+    if owners and 'run_as' in case:
+        uid, gid = case['run_as']
+        feed.update(user=uid, group=gid, extra_groups=[])
     try:
         r = subprocess.run([case.get('argv0', 'sed')] + case['argv'], executable=str(binary), cwd=work, env=env,
                            capture_output=True, timeout=case.get('timeout', 10),
                            preexec_fn=limit(case['fsize']) if 'fsize' in case else None, **feed)
-        stderr = '\n'.join(TEMP.sub(r'\1XXXXXX\2', line) if ('temporary file' in line or "couldn't write" in line)
+        stderr = '\n'.join(TEMP.sub(r'\1XXXXXX\2', line) if any(word in line for word in TEMP_LINES)
                            else line for line in r.stderr.decode('latin-1').split('\n'))
         outcome = [r.stdout.hex(), stderr, r.returncode]
     except subprocess.TimeoutExpired:
         outcome = ['', 'HARNESS TIMEOUT', 124]
-    outcome.append(tree(work, before) if case.get('tree') else None)
+    outcome.append(tree(work, before, owners) if case.get('tree') else None)
     if 'stdin' in feed:
         outcome.append(drain(feed['stdin']).hex())
     unlock(work)
@@ -190,11 +227,11 @@ def pinned_reference():
     return reference
 
 
-def load_cases(directory):
-    """Every case in directory/*.jsonl, by file name then line. A case's name names its scratch
-    directory and its diff file, so two names that differ only in case are refused too: macOS
-    folds them into one path."""
-    cases = [json.loads(line) for path in sorted(directory.glob('*.jsonl'))
+def load_cases(*directories):
+    """Every case in each directory's *.jsonl, by directory, file name, then line. A case's name
+    names its scratch directory and its diff file, so two names that differ only in case are
+    refused too: macOS folds them into one path."""
+    cases = [json.loads(line) for directory in directories for path in sorted(directory.glob('*.jsonl'))
              for line in path.read_text().splitlines() if line.strip()]
     seen = {}
     for c in cases:
@@ -204,6 +241,27 @@ def load_cases(directory):
             refuse('two cases share the name %s%s' % (seen[folded], how))
         seen[folded] = c['name']
     return cases
+
+
+def check_leg(cases, root):
+    """Only the root leg's cases may ask for an owner or a user."""
+    if root:
+        return
+    for c in cases:
+        if any(k in c for k in OWNER_KEYS) or any('owner' in s for s in c.get('files', {}).values()):
+            refuse('%s asks for an owner or a user: it belongs in tests/root' % c['name'])
+
+
+def root_ready():
+    if os.geteuid() != 0:
+        refuse('the root leg runs as root (tools/in-container --root)')
+
+
+def hand_over(out):
+    """The root leg's outputs to the checkout's owner, so a later step as that user may remove them."""
+    st = os.stat(ROOT)
+    for path in [out] + sorted(out.rglob('*')):
+        os.lchown(path, st.st_uid, st.st_gid)
 
 
 def check_reviews(reviews):
@@ -242,10 +300,20 @@ def main():
     ap.add_argument('--only')
     ap.add_argument('--field', action='store_true')
     ap.add_argument('--cases')
+    ap.add_argument('--root', action='store_true')
     a = ap.parse_args()
-    cases = load_cases(cases_dir(a.field, a.cases))
+    if a.root:
+        if a.field or a.cases:
+            refuse('--root is the gate: no --field, no --cases')
+        root_ready()
+        os.umask(0o022)
+        load_cases(ROOT / 'tests' / 'cases', ROOT / 'tests' / 'root')
+        cases = load_cases(ROOT / 'tests' / 'root')
+    else:
+        cases = load_cases(cases_dir(a.field, a.cases))
+    check_leg(cases, a.root)
     selected = [c for c in cases if not a.only or fnmatch.fnmatchcase(c['name'], a.only)]
-    out = ROOT / 'target' / 'oracle'
+    out = ROOT / 'target' / ('oracle-root' if a.root else 'oracle')
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     counts = {'agree': 0, 'reviewed': 0, 'differ': 0, 'stale-review': 0, 'setup-refused': 0}
@@ -264,14 +332,24 @@ def main():
         reference = pinned_reference()
     reviews = json.loads((ROOT / 'tests' / 'divergences.json').read_text())
     check_reviews(reviews)
-    print('oracle: %s %s against %s, %d cases' % ('FIELD (non-gating)' if a.field else 'GATE', ours, reference,
-                                                  len(selected)), flush=True)
+    print('oracle: %s %s against %s, %d cases' % (
+        'FIELD (non-gating)' if a.field else 'GATE (root leg)' if a.root else 'GATE', ours, reference,
+        len(selected)), flush=True)
+    scratch = out / 'work'
+    if a.root:
+        scratch = pathlib.Path(tempfile.mkdtemp(prefix='molt-root-', dir='/tmp'))
+        scratch.chmod(0o755)
+        (scratch / 'bin').mkdir(mode=0o755)
+        for name, binary in (('gnu', reference), ('molt', ours)):
+            shutil.copyfile(binary, scratch / 'bin' / name)
+            (scratch / 'bin' / name).chmod(0o755)
+        reference, ours = scratch / 'bin' / 'gnu', scratch / 'bin' / 'molt'
     for case in selected:
         name = case['name']
-        work = out / 'work' / name
+        work = scratch / name
         try:
-            gnu = run(reference, case, work / 'gnu')
-            molt = run(ours, case, work / 'molt')
+            gnu = run(reference, case, work / 'gnu', a.root)
+            molt = run(ours, case, work / 'molt', a.root)
         except SetupRefused as e:
             counts['setup-refused'] += 1
             unlock(work)
@@ -287,6 +365,9 @@ def main():
             print('%s %s' % (outcome.upper(), name), flush=True)
     summary = dict(counts, cases=len(selected))
     (out / 'summary.json').write_text(json.dumps(summary, sort_keys=True) + '\n')
+    if a.root:
+        shutil.rmtree(scratch, ignore_errors=True)
+        hand_over(out)
     print('oracle: %d cases: %d agree, %d reviewed, %d differ, %d stale reviews%s' % (
         len(selected), counts['agree'], counts['reviewed'], counts['differ'], counts['stale-review'],
         ', %d setup-refused' % counts['setup-refused'] if counts['setup-refused'] else ''), flush=True)
