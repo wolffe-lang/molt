@@ -33,6 +33,8 @@ tools/oracle --bin target/native/molt
 tools/oracle --bin target/release/molt
 tools/mkmolt target/mkmolt
 tools/oracle --bin target/mkmolt/molt --capture-reference target/pax-reference.json.gz
+python3 -I ci/measure-test.py
+python3 -I tools/measure.py --bin target/release/molt
 python3 -I tools/fetch-oracle.py --verify
 # The root leg needs the container's root, and the posture replay its own container, so both run apart:
 #   tools/in-container --root bash -c 'python3 -I ci/oracle-harness-test.py && tools/oracle --root'
