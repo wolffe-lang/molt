@@ -59,6 +59,12 @@ class Verdict(unittest.TestCase):
         failures = measure.verdict([growth('g', 1000, 1000, out='b')])
         self.assertEqual(failures, ['g: small: molt and GNU sed give different output or status'])
 
+    def test_a_row_that_fails_on_both_sides_fails(self):
+        row = growth('g', 1000, 1000)
+        row['sizes']['small']['molt']['status'] = 1
+        row['sizes']['small']['gnu']['status'] = 1
+        self.assertEqual(measure.verdict([row]), ['g: small: exit status 1, not 0'])
+
     def test_a_run_that_read_nothing_is_refused(self):
         row = growth('g', 1000, 1000)
         row['sizes']['small']['molt']['peak_kib'] = 0
