@@ -131,5 +131,7 @@ pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
             give_up(mut st, temp)
             return
         }
+        // `q` ends the run after the file it was read in is finished.
+        if st.exit >= 0 { return }
     }
 }

@@ -42,7 +42,7 @@ fn main() -> int {
         error_bytes(name, "-e expression #{failure.expression}, char {failure.at}: ", failure.text)
         return 1
     }
-    var st = run.run_new(take prog, o.extended, o.quiet, name)
+    var st = run.run_new(take prog, o.extended, o.quiet, env.has("POSIXLY_CORRECT"), name)
     if st.status != 0 { return st.status }
     if o.in_place {
         inplace.edit(mut st, o.files, o.suffix)
@@ -51,5 +51,7 @@ fn main() -> int {
         run.stream(mut st, mut r, o.separate)
     }
     run.finish(mut st)
+    // `q`'s status, unless an error stopped the run.
+    if st.exit >= 0 && st.status != 4 { return st.exit }
     st.status
 }
