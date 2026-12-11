@@ -72,6 +72,47 @@ backreference only to a group outside every repeat, and never under a repeat:
 GNU sed crashed on two seeded patterns of that shape, and its matches with
 them follow no rule measured so far.
 
+### Repeats nested in repeats
+
+More black-box tables, built from the corpus lines the rules above miss, add
+eight rules. Each has rows in `tests/cases/nested-repeat.jsonl` that turn red
+without it.
+
+8. Copies with no minimum (`X{0,n}`, n >= 2) take the most copies first, then
+   one fewer, and so on, each count in priority order: `b(.+){0,2}` on
+   `babab` gives `\1` = the last `b`.
+9. In a `*` loop, an iteration after the first that took the empty first
+   iteration of a loop inside it gives back the groups that empty iteration
+   set, and the loop's own group keeps its earlier start: `((a*)*b)*` on
+   `abb` gives `\1` = `abb` and `\2` = `a`.
+10. An alternation is two sides as written, `a|b|c` being `(a|b)|c`, and at
+    each of them a side that can only match the empty string (an empty
+    branch, a repeat with no copies, or a sequence of those) goes second:
+    `(b+a+||b*)(.?)*.` on `ba` gives an empty `\1`.
+11. In an unbounded loop over an alternation, a side's paths after its first
+    empty one wait until the other side's paths have been tried: `(b*|aa|.)*`
+    on `aa` gives `\1` = `a`, where `(b*|.|aa)*` gives `aa`.
+12. In such a loop, an iteration past the first and past the minimum whose
+    side matches empty ends the loop there, once, ahead of the side's other
+    paths, and the loop's last exit is then not taken: `((a*|b)+)(b?)` on
+    `bb` gives `[b][b][b]`.
+13. Not when it is the side that ended the iteration before and that
+    iteration was past the minimum: `a(a*|b)*b*` on `aab` gives `\1` = `b`,
+    where `a(a*|b)+b*` gives `a`.
+14. Inside a copy past the first of a repeat (copies after the first of
+    `{n}` and `{m,n}`, iterations after the first of a loop with a minimum),
+    the empty side of rule 12 keeps its groups, and a loop's last exit, where
+    the loop has room for one more iteration, records one more: the body's
+    first empty match. `((a*|b)+){2}` on `b` gives an empty `\2`.
+15. After an empty first iteration owed to a loop's minimum, the exit comes
+    first, and then the later iterations still run from the same place:
+    `((a*|b)+){1,2}` on `b` gives an empty `\2`.
+
+On the corpus these leave 28 of 39,440 lines in 9 of 2,500 patterns (78
+before them), and on five fresh seeded corpora 0 to 6 lines of about 3,950.
+Those lines are the published difference below; two of them are rows, and the
+two earlier witnesses agree now.
+
 ## The empty-match rule
 
 Under `g`, the next search starts where the last match ended, and an empty

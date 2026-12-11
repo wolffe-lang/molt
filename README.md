@@ -70,8 +70,9 @@ follows:
   that runs from that start to that end: a repeat prefers one more iteration,
   `?` prefers its operand present, and an alternation prefers the branch
   written first.
-- An empty branch, as in `(|a)`, is tried after every branch with something
-  in it.
+- An alternation is two sides as written (`a|b|c` is `(a|b)|c`), and at each
+  a side that can only match the empty string, as the empty branch of `(|a)`,
+  is tried second.
 - A repeat with no upper bound, or with exactly one optional iteration past
   its minimum (`*`, `+`, `?`, `{m,}`, `{m,m+1}`), is a loop. In a loop, an
   iteration that matches nothing is taken only as the first one, and then it
@@ -81,6 +82,15 @@ follows:
   minimum) is that many copies of its operand, each optional one present when
   it can be, even empty.
 - A group not entered in the last iteration keeps its earlier value.
+- A repeat nested in another repeat follows more rules: copies with no
+  minimum take the most copies first; a `*` iteration gives back what an
+  inner loop's empty first iteration set; in a loop over an alternation, a
+  side's paths after its first empty one wait for the other side's, and a
+  later iteration whose side matches empty ends the loop there; inside a copy
+  past the first, a loop records one more, empty iteration where it ends; and
+  an empty first iteration owed to a minimum lets the later iterations run.
+  `notes/first-light.md` states each with an example, and the rows in
+  `tests/cases/nested-repeat.jsonl` pin them.
 
 So `s/(a|ab)(c|bcd)(d*)/[\1][\2][\3]/` under `-E` gives `[a][bcd][]` on
 `abcd`, where POSIX's rule would give `[ab][c][d]`. The rows in
@@ -193,14 +203,15 @@ bytes of both programs on its rows.
 - `nested-repeat-submatches`: for a repeat nested inside another repeat, what
   `\1` to `\9` hold can, in rare cases, differ from GNU sed's choice. The whole
   match is the same; only the submatches move. Two rows witness it:
-  `s/(a)?b((a+||b+)((b|b*|.*)+)){1,2}|b*a|/[\1][\2][\3][\4][\5]<&>/` under `-E`
-  on `babab`, where GNU sed gives `[][ab][a][b][]<babab>` and molt
-  `[][abab][a][bab][ab]<babab>`; and `s/(.{2}|b*(b?|a|b)+|ba*)+/[\1][\2]<&>/`
-  under `-E` on `a`, where GNU sed gives `[a][]<a>` and molt `[a][a]<a>`. On
-  three seeded corpora of 250 patterns each, 4 to 14 of about 3,950 lines
-  differ this way. The corpus generator stays in the tree (`tools/m1-cases`
-  writes `tests/corpus/m1-captures.jsonl`), but its output is not gated until
-  the model covers these cases; `tools/oracle --field --cases tests/corpus`
+  `s/((a*|())+|bb{1,2}|a.){2,4}/[\1][\2][\3]<&>/` under `-E` on `aab`, where
+  GNU sed gives `[ab][a][]<aab>` and molt `[ab][][]<aab>`; and
+  `s/(a?((b*){0,2})+|a*)*/[\1][\2][\3]<&>/` under `-E` on `ba`, where GNU sed
+  gives `[ba][ba][]<ba>` and molt `[ba][b][]<ba>`. In the capture corpus, 28 of
+  its 39,440 lines differ this way, in 9 of its 2,500 patterns; on five fresh
+  seeded corpora of 250 patterns each, 0 to 6 of about 3,950 lines. The
+  corpus generator stays in the tree (`tools/m1-cases` writes
+  `tests/corpus/m1-captures.jsonl`), but its output is not gated until the
+  model covers these cases; `tools/oracle --field --cases tests/corpus`
   compares it.
 - `gnu-crashes`: GNU sed 4.10 fails on two patterns with a backreference under
   a repeat, `s/b*a+b*|(((a{0,2})?){2}(\3)+)+\4{1}|b{2}/…/` and
