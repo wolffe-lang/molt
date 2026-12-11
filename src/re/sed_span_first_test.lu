@@ -1,0 +1,74 @@
+// molt's own tests of what `s` asks before the first span search of a pattern space
+// (sed_span from the window's start): the prefilter, then a dense DFA. A window either rules
+// out is not searched; anything else is left to the span search.
+
+fn first_bytes(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() { (mut out).push(b) }
+    out
+}
+
+// The first search of `text` under `pattern`: the span's ends (-1 when there is none) and how
+// many span searches it took.
+fn first_search(pattern: str, extended: bool, text: List[byte]) -> (int, int, int) {
+    var d = diagnostics_new()
+    let r = sed_compile(first_bytes(pattern), extended, false, mut d) else {
+        assert(false, "the pattern compiles")
+        return (-2, -2, -2)
+    }
+    var w = sed_work(r)
+    let choice = sed_choose(r, mut w, text, 0, text.len)
+    let span = sed_span(r, mut w, text, 0, text.len, 0, choice) else |e| match e {
+        none => { return (-1, -1, w.searches) },
+        unsupported => { return (-3, -3, w.searches) },
+    }
+    (span.lo, span.hi, w.searches)
+}
+
+fn test_a_literal_on_no_line_is_not_searched() {
+    let (lo, _, searches) = first_search("(a|b)+c", true, first_bytes("other  zzzz"))
+    assert(lo == -1, "(a|b)+c is not on the line")
+    assert(searches == 0, "the prefilter rules the line out: no span search")
+}
+
+fn test_the_dfa_rules_out_a_line_no_literal_can() {
+    let (lo, _, searches) = first_search("[0-9]+", true, first_bytes("needle xxxx"))
+    assert(lo == -1, "no digit on the line")
+    assert(searches == 0, "the DFA rules the line out: no span search")
+}
+
+fn test_the_dfa_rules_out_a_line_holding_the_literal() {
+    let (lo, _, searches) = first_search("needle[0-9]", false, first_bytes("needle x"))
+    assert(lo == -1, "needle is not followed by a digit")
+    assert(searches == 0, "the literal is there, the DFA reads no match: no span search")
+}
+
+fn test_a_line_that_matches_is_searched_once() {
+    let (lo, hi, searches) = first_search("needle", false, first_bytes("needle xx"))
+    assert(lo == 0 && hi == 6, "needle is at 0")
+    assert(searches == 1, "one span search")
+}
+
+fn test_an_anchor_leaves_the_question_to_the_span_search() {
+    let (lo, hi, searches) = first_search("[xz]+$", true, first_bytes("other  zz"))
+    assert(lo == 7 && hi == 9, "the run of z at the end")
+    assert(searches == 1, "no DFA for an anchor: the span search answers")
+}
+
+fn test_a_backreference_is_left_to_the_span_search() {
+    let (lo, _, searches) = first_search("\\(.\\)\\1", false, first_bytes("abc"))
+    assert(lo == -1, "no byte is doubled")
+    assert(searches == 1, "no DFA for a backreference: the span search answers")
+}
+
+fn test_every_byte_value_is_left_to_the_span_search() {
+    var bytes = List[byte]()
+    var b = 0
+    while b < 256 {
+        (mut bytes).push(b as byte)
+        b += 1
+    }
+    let (lo, hi, searches) = first_search("a.c", false, bytes)
+    assert(lo == 97 && hi == 100, "a.c spans the window's a, b and c")
+    assert(searches == 1, "a window of every byte value has no compile to ask")
+}
