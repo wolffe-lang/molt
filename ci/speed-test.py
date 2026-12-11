@@ -46,6 +46,21 @@ class Rows(unittest.TestCase):
         self.assertIn('r: exit status 4', str(e.exception))
 
 
+class Table(unittest.TestCase):
+    def test_the_rows_that_time_the_span_gate(self):
+        # Three rows read what `s` asks before its span search: no line can match and no literal says so
+        # (the DFA answers); every line matches and no literal helps (the DFA's price); and an anchor,
+        # which leaves the question to the span search.
+        rows = {name: (argv, inplace) for name, argv, inplace in speed.ROWS}
+        self.assertEqual(rows.get('digits'), (['-E', 's/[0-9]+/N/'], False))
+        self.assertEqual(rows.get('class-run'), (['-E', 's/[xz]{4}/Q/'], False))
+        self.assertEqual(rows.get('line-end'), (['-E', 's/[xz]+$/!/'], False))
+
+    def test_the_names_are_unique(self):
+        names = [name for name, _, _ in speed.ROWS]
+        self.assertEqual(len(names), len(set(names)))
+
+
 class Pin(unittest.TestCase):
     def test_a_pin_of_another_size_is_none(self):
         if not hasattr(os, 'sched_getaffinity'):
@@ -58,6 +73,7 @@ class Pin(unittest.TestCase):
 
 if __name__ == '__main__':
     suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(Rows),
+                                unittest.defaultTestLoader.loadTestsFromTestCase(Table),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Pin)])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     print(('PASS' if result.wasSuccessful() else 'FAIL') + ' speed')
