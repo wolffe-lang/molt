@@ -498,8 +498,8 @@ fn plain_command(b: byte) -> bool {
 }
 
 // One side of `y`: `\\` is a backslash, `\` + the delimiter the delimiter, `\n`
-// a newline, and `\` before any other byte that byte. A newline or the end of the
-// piece leaves it unterminated.
+// a newline, `\t` a tab, and `\` before any other byte that byte. A newline or
+// the end of the piece leaves it unterminated.
 fn y_side(mut c: Cursor, delim: byte) -> List[byte] ! {unterminated} {
     var out = List[byte]()
     loop {
@@ -511,7 +511,7 @@ fn y_side(mut c: Cursor, delim: byte) -> List[byte] ! {unterminated} {
             if c.at >= c.text.len { return unterminated }
             let n = c.text[c.at]
             c.at += 1
-            (mut out).push(if n == ch('n') then ch('\n') else n)
+            (mut out).push(if n == ch('n') then ch('\n') else if n == ch('t') then ch('\t') else n)
         } else {
             (mut out).push(b)
         }
