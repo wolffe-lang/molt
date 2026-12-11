@@ -7,3 +7,9 @@
 {"name":"quit-q-truncates","argv":["-i","1q","f"],"stdin":{"text":""},"files":{"f":{"text":"1\n2\n3\n"}},"section":"quit"}
 {"name":"quit-q-exit","argv":["-i","1q7","f"],"stdin":{"text":""},"files":{"f":{"text":"1\n2\n"}},"section":"quit"}
 {"name":"quit-eq-numbers","argv":["-i","=","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\nb\n"},"f2":{"text":"c\n"}},"section":"quit"}
+{"name":"quit-adds-newline","argv":["$q"],"stdin":{"text":"a\nb"},"section":"quit"}
+{"name":"quit-adds-newline-one-line","argv":["q"],"stdin":{"text":"a"},"section":"quit"}
+{"name":"quit-adds-newline-exchange","argv":["x;$q"],"stdin":{"text":"a\nb"},"section":"quit"}
+{"name":"quit-adds-newline-inplace","argv":["-i","q","f"],"stdin":{"text":""},"files":{"f":{"text":"a"}},"tree":true,"section":"quit"}
+{"name":"quit-adds-nul","argv":["-z","$q"],"stdin":{"base64":"YQBi"},"section":"quit"}
+{"name":"quit-quiet-nonl","argv":["-n","$q"],"stdin":{"text":"a\nb"},"section":"quit"}
