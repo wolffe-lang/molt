@@ -19,6 +19,22 @@
   `first~step`, `addr,+N`, `addr,~N` and `0,/re/`; ranges close at each file
   under `-s` and `-i`; GNU sed's message places for every new error, and its
   regex dialect at the edges found by an exhaustive corpus of short patterns.
+- A file name that is not UTF-8 is refused by name, in GNU sed's wording and
+  with its status for that place, where molt used to read, edit or truncate a
+  file named `?` instead (README, "Where molt differs from GNU sed",
+  `byte-names`).
+- The rest of `-i`, held to GNU sed 4.10 as a user and as root: backup
+  suffixes (`*` as the operand as given, directories, long names), links,
+  modes, owners and failures across operands, with a root leg of cases that
+  need root (README, "In-place editing"). `s///g` over one long line no longer
+  chooses its compile again at every match. `tools/speed.py` times molt against
+  GNU sed (recorded, not gated). `tools/mkmolt` builds the static binary twice
+  and refuses two digests, and the PAX posture replays GNU sed's recorded
+  outcomes with no network, no locale data and no GNU sed (README, "On PAX").
+- Memory that does not grow with the stream: each turn of up to 4,096 cycles,
+  or 256 KiB of input, runs in a region of its own, the buffers that last from
+  cycle to cycle are emptied in place, and a long line goes straight to its
+  stream. CI gates peak memory against GNU sed's (README, "Memory and speed").
 - `s` asks the regex engine's literal prefilter, and its DFA when the pattern
   has no anchor or word edge, before it searches a line for a match; under `g`
   each later search asks the prefilter over the rest of the line. A line that
