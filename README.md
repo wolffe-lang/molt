@@ -251,28 +251,31 @@ Measured on Linux:
 recorded, not gated. Each row reads 256 MiB of 64-byte lines, every other one
 holding `needle`. The figures are medians of 5 rounds after 2 warm-ups, with
 the programs interleaved in each round and GNU sed run again as a control
-(0.993 to 1.020 here; past 3% a row would be void). The rows ran pinned to 4
+(0.979 to 1.014 here; past 3% a row would be void). The rows ran pinned to 4
 logical CPUs, two performance cores of an x86-64 desktop CPU, in the pinned
-image. These nine were timed before `s` asked first whether a line can match
+image. "before" is the same build without the question `s` now asks first
 (below):
 
-| row | script | molt | GNU sed | molt / GNU |
-|---|---|---|---|---|
-| copy | `-n p` | 0.58 s | 0.21 s | 2.7 |
-| substitute | `s/needle/X/` | 2.75 s | 0.43 s | 6.3 |
-| substitute-every | `s/e/E/g` | 4.23 s | 0.97 s | 4.4 |
-| select | `-n /needle/p` | 0.67 s | 0.34 s | 2.0 |
-| submatches | `s/\(ne\)\(edle\)/\2\1/` | 3.69 s | 0.63 s | 5.9 |
-| alternation | `-E s/(a\|b)+c/x/` | 5.39 s | 0.32 s | 16.7 |
-| translate | `y/abcxz/ABCXZ/` | 0.98 s | 0.29 s | 3.4 |
-| join-and-split | `$!N;P;D` | 2.13 s | 0.30 s | 7.2 |
-| in-place | `-i s/needle/X/` | 2.82 s | 0.56 s | 5.0 |
+| row | script | molt | GNU sed | molt / GNU | before |
+|---|---|---|---|---|---|
+| copy | `-n p` | 0.58 s | 0.20 s | 2.8 | 0.58 s |
+| substitute | `s/needle/X/` | 1.44 s | 0.46 s | 3.2 | 2.72 s |
+| substitute-every | `s/e/E/g` | 2.70 s | 0.97 s | 2.8 | 4.23 s |
+| select | `-n /needle/p` | 0.66 s | 0.34 s | 2.0 | 0.66 s |
+| submatches | `s/\(ne\)\(edle\)/\2\1/` | 2.47 s | 0.63 s | 3.9 | 3.72 s |
+| alternation | `-E s/(a\|b)+c/x/` | 1.71 s | 0.32 s | 5.3 | 5.38 s |
+| translate | `y/abcxz/ABCXZ/` | 0.95 s | 0.29 s | 3.3 | 1.00 s |
+| join-and-split | `$!N;P;D` | 2.05 s | 0.30 s | 6.9 | 2.06 s |
+| in-place | `-i s/needle/X/` | 1.65 s | 0.52 s | 3.2 | 3.24 s |
+| digits | `-E s/[0-9]+/N/` | 1.75 s | 0.32 s | 5.5 | 3.75 s |
+| class-run | `-E s/[xz]{4}/Q/` | 2.24 s | 0.56 s | 4.0 | 1.97 s |
+| line-end | `-E s/[xz]+$/!/` | 6.88 s | 2.47 s | 2.8 | 6.70 s |
 
-When those were timed, `s` asked the regex engine for a match span on every
-line, where an address first asks whether the line can match at all. The
-address row (select, 2.0) against the substitution rows (4.4 to 16.7) showed
-what that cost, most of all where no line matches (alternation). Issue #17
-held it. Now `s` asks first, as an address does:
+Before, `s` asked the regex engine for a match span on every line, where an
+address first asks whether the line can match at all. Timed so, the
+substitution rows ran 4.4 to 16.7 times GNU sed's time against the address
+row's 2.0, most of all where no line matches (alternation). Issue #17 held
+it. Now `s` asks first, as an address does:
 - Before the first search of a pattern space, it asks the engine's literal
   prefilter. A literal every match must hold, absent from the line, rules the
   line out. When the prefilter cannot tell, `s` asks the DFA, if the pattern
@@ -293,7 +296,7 @@ the question itself.
 
 The per-turn regions cost no speed: the same build with the turn's region
 removed ran every row longer, by 7% to 64%. One 1 MiB line under `s/x/y/g`
-takes molt 0.063 s and GNU sed 0.057 s.
+takes molt 0.072 s and GNU sed 0.057 s.
 
 ## Building and testing
 
