@@ -704,8 +704,7 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
             } else if n == ch('D') {
                 let k = first_newline(st, ps)
                 if k < 0 { return DELETE }
-                ps = ps[k + 1..ps.len]
-                return RESTART
+                return DELETE
             } else if n == ch('P') {
                 let k = first_newline(st, ps)
                 let end = if k < 0 then ps.len else k
