@@ -14,3 +14,8 @@
 - Published difference `nested-repeat-submatches`: for a repeat nested in a
   repeat, `\1` to `\9` can in rare cases differ from GNU sed's (README, "Where
   molt differs from GNU sed").
+- The M1 commands: `-f`, `-u` and `-z`; `q`, `=`, `y`, `a`, `i`, `c`, `n`,
+  `N`, `D`, `P`, the hold space, `b`, `t`, labels and blocks; the addresses
+  `first~step`, `addr,+N`, `addr,~N` and `0,/re/`; ranges close at each file
+  under `-s` and `-i`; GNU sed's message places for every new error, and its
+  regex dialect at the edges found by an exhaustive corpus of short patterns.

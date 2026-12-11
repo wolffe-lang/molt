@@ -5,12 +5,18 @@ byte with GNU sed 4.10.
 
 ## Status
 
-The first light (`notes/first-light.md`): `-n`, `-e`, `-E` and `-r`, `-i`
-with an optional suffix, and `-s`; the commands `s` (flags `g`, `p`, a number,
-`I`, `w`), `p` and `d`; line-number, `$` and regex addresses, ranges and `!`.
-In a replacement, `&`, `\0` and `\1` to `\9` follow GNU's submatch choice
-(below). Messages and exit statuses are GNU sed's. Everything else GNU sed
-accepts is refused by name as not implemented yet.
+The M1 commands (`notes/commands.md`, after the first light in
+`notes/first-light.md`): the options `-n`, `-e`, `-f` (and `-f -`), `-E` and
+`-r`, `-i` with an optional suffix, `-s`, `-u` and `-z`; the commands `s`
+(flags `g`, `p`, a number, `I`, `w`), `p`, `d`, `q`, `=`, `y`, `a`, `i`, `c`,
+`n`, `N`, `D`, `P`, `h`, `H`, `g`, `G`, `x`, `b`, `t`, `:`, blocks and
+comments; line-number, `first~step`, `$` and regex addresses, ranges (to an
+address, `+N` or `~N`, and `0,/re/`) and `!`. In a replacement, `&`, `\0` and
+`\1` to `\9` follow GNU's submatch choice (below). Messages, with their
+places (`-e expression #N, char M` or `file F line L`), and exit statuses are
+GNU sed's. The options `-l`, `--posix`, `--debug`, `--sandbox`,
+`--follow-symlinks` and `-b` are refused as unknown options; every other
+command and escape GNU sed accepts is refused by name as not implemented yet.
 
 ## How it is checked
 
@@ -100,10 +106,22 @@ keeps it, each pinned by a row:
 
 - "no previous regular expression" is reported at `char 0`
   (`regex-re-empty-none`).
-
-The others come with the commands they belong to: a missing label is status 4,
-`-i` with `1q` keeps only what was printed, `a` text ends with a newline under
-`-z`, and an unmatched `{` is reported at `char 0`.
+- A missing label is status 4, reported after every regex is compiled and
+  every `w` file opened, and the last missing one in the script is the one
+  named (`branch-b-missing-label`).
+- An unmatched `{` is reported at `char 0` of its `-e` piece, or at the `{`'s
+  line of a `-f` file (`block-unmatched-brace`,
+  `script-file-unmatched-brace-line`).
+- `q` prints the line with a newline even when the input line had none
+  (`quit-adds-newline`); `n` and `N` at the end of input do not add it.
+- Under `-z`, the text of `a` ends with a newline where `i` and `c` end with
+  NUL (`null-data-z2-a`, `null-data-z3-i-multi`).
+- `-i` with `1q` keeps only what was printed (`quit-q-truncates`).
+- Each `-e` and `-f` piece is read when its option is: an error in one comes
+  before a later `--help`, `--version` or bad option, and `-E` reaches only
+  the pieces after it (`cli-e-error-before-version`, `cli-extended-after-e`).
+- `-u` reads a line a byte at a time, and one byte further only when `$` is
+  asked (`option-u-minimal-read`, `option-u-last-peek`).
 
 ## Where molt differs from GNU sed
 
