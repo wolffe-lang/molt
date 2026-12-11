@@ -15,3 +15,9 @@
 {"name":"cli-hash-n-space","argv":["#n \np"],"stdin":{"text":"a\n"},"section":"cli"}
 {"name":"cli-hash-n-second-e","argv":["-e","p","-e","#n"],"stdin":{"text":"a\n"},"section":"cli"}
 {"name":"cli-E-r","argv":["-r","s/(a)/[\\1]/"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-e-error-before-version","argv":["-e","k","--version"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-e-error-before-bad-option","argv":["-e","k","--bad-option"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-e-regex-before-help","argv":["-e","s/\\(/x/","--help"],"stdin":{"text":"a\n"},"section":"cli"}
+{"name":"cli-extended-after-e","argv":["-e","s/a+/X/","-E"],"stdin":{"text":"aa\naa+\n"},"section":"cli"}
+{"name":"cli-extended-between-e","argv":["-e","s/a+/X/","-r","-e","s/a+/Y/"],"stdin":{"text":"aa+\n"},"section":"cli"}
+{"name":"cli-extended-after-operand","argv":["s/a+/X/","-E"],"stdin":{"text":"aa\n"},"section":"cli"}
