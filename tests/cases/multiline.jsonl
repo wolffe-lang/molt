@@ -20,3 +20,15 @@
 {"name":"multiline-backtick-plain","argv":["N;s/\\`a/X/"],"stdin":{"text":"a\nb\n"},"section":"multiline"}
 {"name":"multiline-quote-plain","argv":["N;s/b\\'/X/"],"stdin":{"text":"a\nb\n"},"section":"multiline"}
 {"name":"multiline-m2-negclass-bracket-n","argv":["N;s/a[^\\n]b/X/"],"stdin":{"text":"a\nb\n"},"section":"multiline"}
+{"name":"multiline-x-keeps-held-newline","argv":["x"],"stdin":{"text":"a\nb"},"section":"multiline"}
+{"name":"multiline-g-empty-hold-newline","argv":["g"],"stdin":{"text":"a\nb"},"section":"multiline"}
+{"name":"multiline-append-get-held-newline","argv":["1h;$G"],"stdin":{"text":"a\nb"},"section":"multiline"}
+{"name":"multiline-append-get-held-missing","argv":["$h;$G"],"stdin":{"text":"a\nb"},"section":"multiline"}
+{"name":"multiline-append-hold-exchange-last","argv":["H;x"],"stdin":{"text":"a\nb"},"section":"multiline"}
+{"name":"multiline-hold-then-exchange-last","argv":["$h;$x"],"stdin":{"text":"a\nb"},"section":"multiline"}
+{"name":"multiline-exchange-append-get-last","argv":["1h;$x;$G"],"stdin":{"text":"a\nb"},"section":"multiline"}
+{"name":"multiline-s-hold-per-file","argv":["-s","-n","2h;1{x;p;x}","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\nz\n"},"f2":{"text":"b\n"}},"section":"multiline"}
+{"name":"multiline-s-H-per-file","argv":["-s","-n","H;${x;p}","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\nz\n"},"f2":{"text":"b\n"}},"section":"multiline"}
+{"name":"multiline-s-x-per-file","argv":["-s","x","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\nz\n"},"f2":{"text":"b\n"}},"section":"multiline"}
+{"name":"multiline-i-x-per-file","argv":["-i","x","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\nz\n"},"f2":{"text":"b\n"}},"tree":true,"section":"multiline"}
+{"name":"multiline-hold-across-files","argv":["-n","2h;3{x;p}","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"a\nz\n"},"f2":{"text":"b\n"}},"section":"multiline"}
