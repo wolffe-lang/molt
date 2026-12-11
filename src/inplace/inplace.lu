@@ -115,7 +115,7 @@ pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
         if suffix_text != "" {
             let backup = backup_name(path, suffix_text)
             fs_rename(path, backup) else |_| {
-                eprint("{st.program}: cannot rename {path}: {reason()}")
+                eprint("{st.program}: cannot rename {path} to {backup}: {reason()}")
                 give_up(mut st, temp)
                 return
             }
