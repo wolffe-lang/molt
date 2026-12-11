@@ -416,8 +416,7 @@ fn selected(mut st: Run, mut r: Reader, separate: bool, i: int, ps: List[byte]) 
 fn reset_ranges(mut st: Run) {
     var i = 0
     while i < st.prog.commands.len {
-        let a1 = st.prog.commands[i].a1
-        st.active[i] = a1.kind == script.LINE && a1.line == 0
+        st.active[i] = st.prog.commands[i].a1.kind == script.LINE && st.prog.commands[i].a1.line == 0
         st.ends[i] = 0
         i += 1
     }
