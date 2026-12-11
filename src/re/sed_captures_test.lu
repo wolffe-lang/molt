@@ -52,3 +52,49 @@ fn test_unset_group_and_backreference() {
     assert(cap_group("(x)?a", true, "a", 1) == "-1,-1", "a group not entered is unset")
     assert(cap_group("\\(a\\)\\1", false, "aa", 1) == "0,1", "a backreference reads the group")
 }
+
+// A repeat nested in a repeat (the nested-repeat rows).
+
+fn test_copies_with_no_minimum_take_the_most_first() {
+    assert(cap_group("b(.+){{0,2}}", true, "babab", 1) == "4,5", "two copies, the second b")
+    assert(cap_group("((a.*)|(b.*)){{0,4}}", true, "abab", 1) == "3,4", "four copies, the last b")
+    assert(cap_group("((a.*)|(b.*)){{0,4}}", true, "abab", 2) == "2,3", "\\2 from the third copy")
+}
+
+fn test_star_gives_back_an_inner_empty_iteration() {
+    assert(cap_group("((a*)*b)*", true, "bb", 1) == "0,2", "\\1 keeps its earlier start")
+    assert(cap_group("((a*)*b)*", true, "bb", 2) == "0,0", "\\2 as the first iteration left it")
+    assert(cap_group("((a*)*b)*", true, "abb", 2) == "0,1", "\\2 keeps a")
+}
+
+fn test_empty_branch_goes_last_at_each_node() {
+    assert(cap_group("(b+a+||b*)(.?)*.", true, "ba", 1) == "0,0", "the empty branch before b*")
+    assert(cap_group("((||.)?|(.)|a){{2}}b", true, "ab", 1) == "0,1", "the inner . ahead of the empty")
+}
+
+fn test_side_paths_after_an_empty_one_wait() {
+    assert(cap_group("(b*|aa|.)*", true, "aa", 1) == "1,2", ". before aa")
+    assert(cap_group("((b*|aa)|(.))*", true, "aa", 3) == "1,2", "\\3 is the second a")
+    assert(cap_group("\\(b*\\|aa\\|.\\)*", false, "aa", 1) == "1,2", "the same in BRE")
+}
+
+fn test_empty_side_ends_the_loop() {
+    assert(cap_group("((a*|b)+)(b?)", true, "bb", 1) == "0,1", "the loop ends after one b")
+    assert(cap_group("((a*|b)+)(b?)", true, "bb", 3) == "1,2", "b? takes the second b")
+    assert(cap_group("a(a*|b)+b*", true, "aab", 1) == "1,2", "\\1 is the second a")
+}
+
+fn test_same_side_does_not_end_it_again() {
+    assert(cap_group("a(a*|b)*b*", true, "aab", 1) == "2,3", "\\1 is the b")
+    assert(cap_group("(a*|b)*(b?)", true, "ab", 2) == "2,2", "b? is empty")
+}
+
+fn test_later_copy_records_an_empty_iteration() {
+    assert(cap_group("((a*|b)+){{2}}", true, "b", 2) == "1,1", "the second copy's loop ends empty")
+    assert(cap_group("(x(a*)+){{2}}", true, "xxa", 2) == "3,3", "a loop with no alternation too")
+}
+
+fn test_owed_empty_first_iteration_goes_on() {
+    assert(cap_group("((a*|b)+){{1,2}}", true, "b", 2) == "1,1", "the second copy ends empty")
+    assert(cap_group("((a*|b)+)+", true, "b", 2) == "1,1", "the same under +")
+}
