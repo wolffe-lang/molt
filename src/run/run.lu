@@ -549,6 +549,10 @@ fn substitute(
         }
         count += 1
         if count >= s.nth {
+            // Room for a result as long as the pattern space, at the first replacement:
+            // grown a doubling at a time, it would leave each outgrown buffer in the
+            // turn's region until the turn ends.
+            if !replaced { (mut out).reserve(ps.len) }
             append_range(mut out, ps, copied, span.lo)
             if groups {
                 caps = re.sed_captures(st.regexes[k], ps, 0, ps.len, span) else |e| match e {
