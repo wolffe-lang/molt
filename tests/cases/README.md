@@ -39,4 +39,5 @@ code that makes them agree: `multiline` (N, n, D, P, G, H, x), `addressing`
 (0,/re/, first~step, addr,+N, addr,~N, !), `text` (a, i, c), `translate` (y),
 `quit` (q, =), `block` ({ }), `branch` (b, t, labels), `script-file` (-f),
 `null-data` (-z), `option` (-u and the refused options), `dialect` (the rest of
-sed's regex syntax), `stress` (a long line) and `insert-command`.
+sed's regex syntax), `stress` (long lines, one of 1 MiB under `s///g` with a
+10-second bound) and `insert-command`.
