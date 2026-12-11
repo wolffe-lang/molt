@@ -9,7 +9,10 @@ Each case in tests/cases/*.jsonl (one JSON object a line) names `argv` (after ar
 and may give `stdin` and `files` ({"text": …} or {"base64": …}, optional "mode"; or
 {"kind": "dir"}, {"kind": "symlink", "target": …} or {"kind": "hardlink", "target": an
 earlier file}), `env`, `fsize` (a file-size limit in bytes, with SIGXFSZ ignored, so a
-write past it fails), and `tree: true` to compare the directory after the run. Both
+write past it fails), `tree: true` to compare the directory after the run, and
+`stdin_rest: true` to feed stdin (at most 16 KiB) through a pipe and compare the bytes the
+program left unread in it, as a fifth field of the outcome (sed -u reads no further than
+it must). Both
 programs run as `sed` (GNU sed names itself by argv[0]), or as the case's `argv0` when it
 gives one, in fresh, identical directories with LC_ALL=C, a scratch HOME, SHELL=/bin/sh
 and TERM=dumb.
@@ -109,21 +112,48 @@ def limit(fsize):
     return apply
 
 
+PIPE_HOLDS = 16384
+
+
+def stdin_pipe(given):
+    """A pipe holding the given bytes, its write end closed: the read end for a program's stdin. A pipe
+    holds at least 16 KiB on Linux and macOS, so a case may give no more."""
+    if len(given) > PIPE_HOLDS:
+        refuse('stdin_rest takes at most %d bytes of stdin' % PIPE_HOLDS)
+    read_end, write_end = os.pipe()
+    os.write(write_end, given)
+    os.close(write_end)
+    return read_end
+
+
+def drain(fd):
+    """What is left in a pipe whose write end is closed."""
+    rest = b''
+    while chunk := os.read(fd, 65536):
+        rest += chunk
+    os.close(fd)
+    return rest
+
+
 def run(binary, case, work):
     prepare(work, case)
     before = inodes(work)
     env = {'PATH': os.defpath, 'HOME': str(work.parent), 'LC_ALL': 'C', 'SHELL': '/bin/sh', 'TERM': 'dumb'}
     env.update(case.get('env', {}))
+    given = data(case.get('stdin', {}))
+    feed = dict(stdin=stdin_pipe(given)) if case.get('stdin_rest') else dict(input=given)
     try:
         r = subprocess.run([case.get('argv0', 'sed')] + case['argv'], executable=str(binary), cwd=work, env=env,
-                           input=data(case.get('stdin', {})), capture_output=True, timeout=case.get('timeout', 10),
-                           preexec_fn=limit(case['fsize']) if 'fsize' in case else None)
+                           capture_output=True, timeout=case.get('timeout', 10),
+                           preexec_fn=limit(case['fsize']) if 'fsize' in case else None, **feed)
         stderr = '\n'.join(TEMP.sub(r'\1XXXXXX\2', line) if ('temporary file' in line or "couldn't write" in line)
                            else line for line in r.stderr.decode('latin-1').split('\n'))
         outcome = [r.stdout.hex(), stderr, r.returncode]
     except subprocess.TimeoutExpired:
         outcome = ['', 'HARNESS TIMEOUT', 124]
     outcome.append(tree(work, before) if case.get('tree') else None)
+    if 'stdin' in feed:
+        outcome.append(drain(feed['stdin']).hex())
     unlock(work)
     return outcome
 
