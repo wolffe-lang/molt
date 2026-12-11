@@ -297,6 +297,10 @@ fn sed_ruled_out(
     hi: int,
     from: int,
 ) -> bool {
+    if re.filters.len > 1 && ws.prefilters {
+        let start = if from > lo then from else lo
+        if !literal_contains(re, re.filters[0], bytes, start, hi, ws.literal_scan) { return true }
+    }
     if from > lo { return prefilter_result(re, ws, bytes, from, hi) < 0 }
     let filtered = prefilter_result(re, ws, bytes, lo, hi)
     if filtered < 0 { return true }
