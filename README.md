@@ -247,13 +247,14 @@ Measured on Linux:
 | one 16 MiB line | 114.3 MiB | 49.9 MiB |
 | the hold space over 16 MiB | 83.3 MiB | 33.9 MiB |
 
-`tools/speed.py` times nine scripts, release tier against GNU sed. It is
+`tools/speed.py` times twelve scripts, release tier against GNU sed. It is
 recorded, not gated. Each row reads 256 MiB of 64-byte lines, every other one
 holding `needle`. The figures are medians of 5 rounds after 2 warm-ups, with
 the programs interleaved in each round and GNU sed run again as a control
 (0.993 to 1.020 here; past 3% a row would be void). The rows ran pinned to 4
 logical CPUs, two performance cores of an x86-64 desktop CPU, in the pinned
-image:
+image. These nine were timed before `s` asked first whether a line can match
+(below):
 
 | row | script | molt | GNU sed | molt / GNU |
 |---|---|---|---|---|
@@ -267,15 +268,32 @@ image:
 | join-and-split | `$!N;P;D` | 2.13 s | 0.30 s | 7.2 |
 | in-place | `-i s/needle/X/` | 2.82 s | 0.56 s | 5.0 |
 
-In the code, `s` asks the regex engine for a match span on every line. An
-address first asks whether the line can match at all, which the engine
-answers with its literal prefilter and DFA. One row suggests what that costs:
-the address row (select, 2.0) against the substitution rows (4.4 to 16.7),
-most of all where no line matches (alternation). The figures do not measure
-that cause apart from the rest; issue #17 holds it. The per-turn regions cost
-no speed: the same build with the turn's region removed ran every row longer,
-by 7% to 64%. One 1 MiB line under `s/x/y/g` takes molt 0.063 s and GNU sed
-0.057 s.
+When those were timed, `s` asked the regex engine for a match span on every
+line, where an address first asks whether the line can match at all. The
+address row (select, 2.0) against the substitution rows (4.4 to 16.7) showed
+what that cost, most of all where no line matches (alternation). Issue #17
+held it. Now `s` asks first, as an address does:
+- Before the first search of a pattern space, it asks the engine's literal
+  prefilter. A literal every match must hold, absent from the line, rules the
+  line out. When the prefilter cannot tell, `s` asks the DFA, if the pattern
+  has no anchor or word edge, so that the DFA takes one table step a byte.
+- Before each later search on the same line (under `g` or a number flag), it
+  asks the prefilter over the rest of the line.
+- Nothing else is asked: a line the two cannot rule out goes straight to the
+  span search.
+A line ruled out costs the literal scan, and the DFA's pass when it was
+asked, but never a span search. On a line that matches, the bytes read at most
+double: the DFA stops at the earliest end of any match, and the prefilter at
+its first literal. The output is unchanged;
+`tests/cases/span-gate.jsonl` holds the edges where a wrong answer would show.
+The three rows `digits` (`-E s/[0-9]+/N/`, where only the DFA can rule a line
+out), `class-run` (`-E s/[xz]{4}/Q/`, every line a match and no literal: the
+DFA's price) and `line-end` (`-E s/[xz]+$/!/`, an anchor: nothing asked) time
+the question itself.
+
+The per-turn regions cost no speed: the same build with the turn's region
+removed ran every row longer, by 7% to 64%. One 1 MiB line under `s/x/y/g`
+takes molt 0.063 s and GNU sed 0.057 s.
 
 ## Building and testing
 
