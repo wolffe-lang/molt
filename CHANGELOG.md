@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — 0.1.0
+## 0.1.0
 
 - The scaffold: the pinned toolchain (wolf 0.2.45, lupin 0.1.63, wolf-std
   20e8daba) and oracle (GNU sed 4.10), the byte harness, scent's regex engine
