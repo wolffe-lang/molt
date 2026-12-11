@@ -130,7 +130,13 @@ bytes of both programs on its rows.
 
 - `version-text`: `molt --version` prints molt's own text.
 - `usage-body`: below its first line, the usage text is molt's own, for
-  `--help`, a bad option and a missing script.
+  `--help`, a bad option (`-f` with no file too) and a missing script.
+- `refused-option`: GNU sed accepts `-l N` (`--line-length`), `--posix`,
+  `--debug`, `--sandbox`, `--follow-symlinks` and `-b`; molt refuses each as
+  an option it does not know, with the usage text and status 1, until it
+  has them. Seven rows hold both sides (`option-l-refused`,
+  `option-line-length-refused`, `option-posix-flag`, `option-debug-flag`,
+  `option-sandbox-refused`, `option-symlink-follow`, `option-b-refused`).
 - `nested-repeat-submatches`: for a repeat nested inside another repeat, what
   `\1` to `\9` hold can, in rare cases, differ from GNU sed's choice. The whole
   match is the same; only the submatches move. Two rows witness it:

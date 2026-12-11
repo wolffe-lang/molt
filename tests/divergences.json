@@ -68,7 +68,7 @@
   ],
   "molt": [
    "",
-   "Usage: molt [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the s, p and d commands.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   "Usage: molt [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
    1,
    null
   ],
@@ -84,7 +84,7 @@
   ],
   "molt": [
    "",
-   "sed: invalid option -- 'k'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the s, p and d commands.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   "sed: invalid option -- 'k'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
    1,
    null
   ],
@@ -99,7 +99,7 @@
    null
   ],
   "molt": [
-   "55736167653a20736564205b4f5054494f4e5d2e2e2e207b7363726970742d6f6e6c792d69662d6e6f2d6f746865722d7363726970747d205b696e7075742d66696c655d2e2e2e0a0a20202d6e2c202d2d71756965742c202d2d73696c656e740a20202020202020202020202020202020207375707072657373206175746f6d61746963207072696e74696e67206f66207061747465726e2073706163650a20202d65207363726970742c202d2d65787072657373696f6e3d7363726970740a2020202020202020202020202020202020616464207468652073637269707420746f2074686520636f6d6d616e647320746f2062652065786563757465640a20202d695b5355464649585d2c202d2d696e2d706c6163655b3d5355464649585d0a2020202020202020202020202020202020656469742066696c657320696e20706c61636520286d616b6573206261636b75702069662053554646495820737570706c696564290a20202d452c202d722c202d2d7265676578702d657874656e6465640a202020202020202020202020202020202075736520657874656e64656420726567756c61722065787072657373696f6e7320696e20746865207363726970740a20202d732c202d2d73657061726174650a2020202020202020202020202020202020636f6e73696465722066696c657320617320736570617261746520726174686572207468616e20617320612073696e676c650a2020202020202020202020202020202020636f6e74696e756f7573206c6f6e672073747265616d0a2020202020202d2d68656c702020202020646973706c617920746869732068656c7020616e6420657869740a2020202020202d2d76657273696f6e20206f75747075742076657273696f6e20696e666f726d6174696f6e20616e6420657869740a0a54686973206275696c64206f66206d6f6c742072756e732074686520732c207020616e64206420636f6d6d616e64732e0a6d6f6c7420686f6d6520706167653a203c68747470733a2f2f6769746875622e636f6d2f776f6c6666652d6c616e672f6d6f6c743e2e0a",
+   "55736167653a20736564205b4f5054494f4e5d2e2e2e207b7363726970742d6f6e6c792d69662d6e6f2d6f746865722d7363726970747d205b696e7075742d66696c655d2e2e2e0a0a20202d6e2c202d2d71756965742c202d2d73696c656e740a20202020202020202020202020202020207375707072657373206175746f6d61746963207072696e74696e67206f66207061747465726e2073706163650a20202d65207363726970742c202d2d65787072657373696f6e3d7363726970740a2020202020202020202020202020202020616464207468652073637269707420746f2074686520636f6d6d616e647320746f2062652065786563757465640a20202d66207363726970742d66696c652c202d2d66696c653d7363726970742d66696c650a20202020202020202020202020202020206164642074686520636f6e74656e7473206f66207363726970742d66696c6520746f2074686520636f6d6d616e647320746f2062652065786563757465640a20202d695b5355464649585d2c202d2d696e2d706c6163655b3d5355464649585d0a2020202020202020202020202020202020656469742066696c657320696e20706c61636520286d616b6573206261636b75702069662053554646495820737570706c696564290a20202d452c202d722c202d2d7265676578702d657874656e6465640a202020202020202020202020202020202075736520657874656e64656420726567756c61722065787072657373696f6e7320696e20746865207363726970740a20202d732c202d2d73657061726174650a2020202020202020202020202020202020636f6e73696465722066696c657320617320736570617261746520726174686572207468616e20617320612073696e676c650a2020202020202020202020202020202020636f6e74696e756f7573206c6f6e672073747265616d0a20202d752c202d2d756e62756666657265640a20202020202020202020202020202020206c6f6164206d696e696d616c20616d6f756e7473206f6620646174612066726f6d2074686520696e7075742066696c657320616e6420666c7573680a2020202020202020202020202020202020746865206f75747075742062756666657273206d6f7265206f6674656e0a20202d7a2c202d2d6e756c6c2d646174610a20202020202020202020202020202020207365706172617465206c696e6573206279204e554c20636861726163746572730a2020202020202d2d68656c702020202020646973706c617920746869732068656c7020616e6420657869740a2020202020202d2d76657273696f6e20206f75747075742076657273696f6e20696e666f726d6174696f6e20616e6420657869740a0a54686973206275696c64206f66206d6f6c742072756e732074686520636f6d6d616e647320732c20702c20642c20712c203d2c20792c20612c20692c20632c206e2c204e2c20442c20502c0a682c20482c20672c20472c20782c20622c20742c203a20616e6420626c6f636b733b206c2c20722c20522c20772c20572c20652c20462c20512c20542c207620616e64207a20636f6d65206c617465722e0a6d6f6c7420686f6d6520706167653a203c68747470733a2f2f6769746875622e636f6d2f776f6c6666652d6c616e672f6d6f6c743e2e0a",
    "",
    0,
    null
@@ -116,7 +116,7 @@
   ],
   "molt": [
    "",
-   "Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the s, p and d commands.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   "Usage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
    1,
    null
   ],
@@ -137,5 +137,133 @@
    null
   ],
   "rule": "version-text"
+ },
+ "option-b-refused": {
+  "case_sha256": "77849802665248958c968dd6e94a77d176e55eea27941929d8be0b69f1f12864",
+  "gnu": [
+   "610a610a620a620a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "",
+   "sed: invalid option -- 'b'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "refused-option"
+ },
+ "option-debug-flag": {
+  "case_sha256": "d7714a98da6d3000789962aa7d0b995bd528af0011a36603d505a873afd0aaa6",
+  "gnu": [
+   "5345442050524f4752414d3a0a2020700a494e5055543a20202027535444494e27206c696e6520310a5041545445524e3a20610a434f4d4d414e443a20700a610a454e442d4f462d4359434c453a0a610a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "",
+   "sed: unrecognized option '--debug'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "refused-option"
+ },
+ "option-l-refused": {
+  "case_sha256": "e9a0edf04a64c14d3bb4764a2c2612bbd51c9bad9901ffc1994ad290236478bd",
+  "gnu": [
+   "610a610a620a620a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "",
+   "sed: invalid option -- 'l'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "refused-option"
+ },
+ "option-line-length-refused": {
+  "case_sha256": "03afae46194923e327f7ccbb3c1edcfa7eb64fd978da0ef60cbe2844b37e9e6a",
+  "gnu": [
+   "610a610a620a620a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "",
+   "sed: unrecognized option '--line-length'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "refused-option"
+ },
+ "option-posix-flag": {
+  "case_sha256": "581061d76cd9590b0264ef28706405dbe81f000ddaf69885dac55919dec0839e",
+  "gnu": [
+   "610a610a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "",
+   "sed: unrecognized option '--posix'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "refused-option"
+ },
+ "option-sandbox-refused": {
+  "case_sha256": "b519910971bcc1841ee8c8767cf2996bcde86789fc35aa9d2871cf7d9a80bd5d",
+  "gnu": [
+   "610a610a620a620a",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "",
+   "sed: unrecognized option '--sandbox'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "refused-option"
+ },
+ "option-symlink-follow": {
+  "case_sha256": "58043c347fe6d7a196187493a64ba0b65f3ac3d1efcd723e83e913a777c3eea2",
+  "gnu": [
+   "",
+   "",
+   0,
+   null
+  ],
+  "molt": [
+   "",
+   "sed: unrecognized option '--follow-symlinks'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "refused-option"
+ },
+ "script-file-missing-argument": {
+  "case_sha256": "0fcf778d18dd76c3cc759bf431217e5ffde2de4de9af978729bebf53d3e0127c",
+  "gnu": [
+   "",
+   "sed: option requires an argument -- 'f'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n      --debug\n                 annotate program execution\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  --follow-symlinks\n                 follow symlinks when processing in place\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -l N, --line-length=N\n                 specify the desired line-wrap length for the 'l' command\n  --posix\n                 disable all GNU extensions.\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n                 (for portability use POSIX -E).\n  -s, --separate\n                 consider files as separate rather than as a single,\n                 continuous long stream.\n      --sandbox\n                 operate in sandbox mode (disable e/r/w commands).\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nIf no -e, --expression, -f, or --file option is given, then the first\nnon-option argument is taken as the sed script to interpret.  All\nremaining arguments are names of input files; if no input files are\nspecified, then the standard input is read.\n\nGNU sed home page: <https://www.gnu.org/software/sed/>.\nGeneral help using GNU software: <https://www.gnu.org/gethelp/>.\n",
+   1,
+   null
+  ],
+  "molt": [
+   "",
+   "sed: option requires an argument -- 'f'\nUsage: sed [OPTION]... {script-only-if-no-other-script} [input-file]...\n\n  -n, --quiet, --silent\n                 suppress automatic printing of pattern space\n  -e script, --expression=script\n                 add the script to the commands to be executed\n  -f script-file, --file=script-file\n                 add the contents of script-file to the commands to be executed\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place (makes backup if SUFFIX supplied)\n  -E, -r, --regexp-extended\n                 use extended regular expressions in the script\n  -s, --separate\n                 consider files as separate rather than as a single\n                 continuous long stream\n  -u, --unbuffered\n                 load minimal amounts of data from the input files and flush\n                 the output buffers more often\n  -z, --null-data\n                 separate lines by NUL characters\n      --help     display this help and exit\n      --version  output version information and exit\n\nThis build of molt runs the commands s, p, d, q, =, y, a, i, c, n, N, D, P,\nh, H, g, G, x, b, t, : and blocks; l, r, R, w, W, e, F, Q, T, v and z come later.\nmolt home page: <https://github.com/wolffe-lang/molt>.\n",
+   1,
+   null
+  ],
+  "rule": "usage-body"
  }
 }
