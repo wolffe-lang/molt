@@ -710,7 +710,7 @@ fn cap_walk(
                                 let ignored = (mut st.frames).pop() else 0
                             }
                             // the side that ended the iteration before, past the minimum
-                            let again = st.regs[r + 7] == side && k - 1 >= inst.lower
+                            let again = false
                             if k > 0 && k >= inst.lower && st.slots[row + 6] == 0 && !again {
                                 // An iteration past the first and the minimum whose
                                 // side matched empty ends the loop here, once, with
