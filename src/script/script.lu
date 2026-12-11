@@ -298,7 +298,8 @@ fn not_yet(mut f: Failure, c: Cursor, what: str) {
 }
 
 // Read up to the delimiter: `\` + delimiter is the bare
-// delimiter, `\n` and `\` + newline are a newline, any other escape is kept as
+// delimiter, `\n` and `\` + newline are a newline (in a regex `\t` a tab and
+// `\a` BEL), any other escape is kept as
 // written for the regex or replacement reader. In a regex, a bracket
 // expression is read whole, so the delimiter inside it ends nothing. A newline
 // or the end of the piece leaves it unterminated.
@@ -320,6 +321,9 @@ fn delimited(mut c: Cursor, delim: byte, regex: bool) -> List[byte] ! {untermina
                 (mut out).push(ch('\n'))
             } else if n == ch('t') && regex {
                 (mut out).push(ch('\t'))
+            } else if n == ch('a') && regex {
+                // `\a` in a regex is BEL, as GNU sed reads it.
+                (mut out).push(7 as byte)
             } else {
                 (mut out).push(b)
                 (mut out).push(n)
@@ -347,8 +351,8 @@ fn bracket(mut c: Cursor, mut out: List[byte]) -> () ! {unterminated} {
         if c.at >= c.text.len || is(c, '\n') { return unterminated }
         let b = c.text[c.at]
         c.at += 1
-        if b == ch('\\') && (is(c, 'n') || is(c, 't')) {
-            (mut out).push(if is(c, 'n') then ch('\n') else ch('\t'))
+        if b == ch('\\') && (is(c, 'n') || is(c, 't') || is(c, 'a')) {
+            (mut out).push(if is(c, 'n') then ch('\n') else if is(c, 't') then ch('\t') else 7 as byte)
             c.at += 1
             continue
         }
