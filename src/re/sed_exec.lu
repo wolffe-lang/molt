@@ -33,6 +33,8 @@ pub struct SedWork {
     other_work: Workspace,
     /// other's terminator, or -1 before one is needed.
     other_byte: int,
+    /// How many span searches this scratch has run (the tests read it).
+    searches: int,
 }
 
 fn sed_options(extended: bool, icase: bool, terminator: byte) -> Options {
@@ -95,6 +97,7 @@ pub fn sed_work(r: SedRegex) -> SedWork {
         other: copy r.by_nul,
         other_work: workspace_new(r.by_nul),
         other_byte: -1,
+        searches: 0,
     }
 }
 
@@ -245,6 +248,7 @@ pub fn sed_search_chosen(
     from: int,
     choice: int,
 ) -> Span ! SearchErrors {
+    w.searches += 1
     if choice == 1 {
         return find_span(
             r.by_newline,
@@ -275,6 +279,20 @@ pub fn sed_search_chosen(
         return sed_pike(r.by_newline, mut w.by_newline, bytes, lo, hi, from, false)?
     }
     unsupported
+}
+
+/// The leftmost-longest match at or after `from` in the window lo..hi, its compile chosen by
+/// sed_choose over the same window: what `s` calls for each search of one pattern space.
+pub fn sed_span(
+    r: SedRegex,
+    mut w: SedWork,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    from: int,
+    choice: int,
+) -> Span ! SearchErrors {
+    sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)?
 }
 
 /// Whether the regex matches anywhere in the window.

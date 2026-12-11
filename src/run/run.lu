@@ -541,7 +541,7 @@ fn substitute(
     // The pattern space does not change until the loop ends: choose its compile once.
     let choice = re.sed_choose(st.regexes[k], mut work[k], ps, 0, ps.len)
     while from <= ps.len {
-        let span = re.sed_search_chosen(
+        let span = re.sed_span(
             st.regexes[k],
             mut work[k],
             ps,
