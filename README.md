@@ -99,6 +99,59 @@ from GNU sed".
 A match whose submatches take more than twenty million steps of that walk to
 find is refused with a message and status 4.
 
+## In-place editing
+
+`-i` (`--in-place`) edits each file operand as GNU sed does: it writes a new
+file beside the operand and renames it over the operand. `-i` implies `-s`.
+The rows in `tests/cases/inplace.jsonl` hold each point below on Linux and
+macOS; `tests/root/owner.jsonl` holds the owners, as root and as a user, on
+Linux.
+
+- The new file is made in the operand's directory as `sedXXXXXX` (six random
+  characters), only if no file of that name exists. Nothing is renamed until
+  it is written whole. When a write fails (`inplace-write-fails`, under a
+  file-size limit), the operand stays as it was, the new file is removed and
+  the status is 4. A directory where the new file cannot be made gives
+  `couldn't open temporary file d/sedXXXXXX: Permission denied`, status 4
+  (`inplace-readonly-dir`).
+- The operand is a new file afterwards: another hard link to it keeps the old
+  text (`inplace-hardlink`).
+- The new file takes the operand's mode as soon as it is made, before anything
+  is written to it: 0444 and 01600 are kept (`inplace-readonly-file`,
+  `inplace-f2-mode-sticky`). As root it first takes the operand's owner and
+  group, then the mode (`owner-root-keeps-owner`,
+  `owner-root-keeps-foreign-group`). A user's edit gives the file to that user,
+  and a group the user is not in is lost (`owner-user-foreign-group`).
+- So the system's own rule for a write decides whether set-user-ID and
+  set-group-ID survive, the same way for molt as for GNU sed. In the rows,
+  as a user and as root in a rootless container, any write clears
+  set-user-ID, and set-group-ID where group execute is set. An edit that
+  writes nothing, such as `-i d`, keeps them (`inplace-mode-suid-no-output`,
+  `owner-root-suid-no-output`). Set-group-ID without group execute stays on
+  Linux (`owner-root-sgid-no-gexec`). On macOS both programs lose it
+  (`inplace-mode-sgid-no-gexec`).
+- A suffix (`-iSUFFIX`, `--in-place=SUFFIX`) first renames the operand itself
+  to its backup name, so the backup is the old file, with its inode and its
+  other links (`inplace-hardlink-suffix`). An existing backup is replaced.
+  A `*` in the suffix stands for the operand as given: `-ibak_*` on `f` makes
+  `bak_f`, and on `d/f` it names `bak_d/f`, which fails unless the directory
+  `bak_d` exists (`inplace-suffix-star-operand-in-dir`). A suffix with no `*`
+  is appended, `/` and all (`inplace-suffix-slash-no-star`). `-i*` and
+  `--in-place=` make no backup. A second `-i` replaces the first suffix, and
+  `-ie` is the suffix `e`, not `-i -e` (`inplace-suffix-twice`,
+  `inplace-ie-trap`). A backup that cannot be made, as in `cannot rename f to
+  f.bak: Is a directory`, leaves the operand as it was, status 4.
+- A symbolic link is replaced by a regular file holding the edited text of what
+  it points to, and the file it points to is not changed (`inplace-symlink`,
+  `inplace-symlink-chain`). With a suffix, the link itself becomes the backup
+  (`inplace-f2-backup-symlink`). molt has no `--follow-symlinks` yet.
+- A missing operand gives `can't read`, status 2, and the later operands are
+  still edited (`inplace-missing-then-file`). A directory, a link to one or
+  `/dev/null` gives `couldn't edit X: not a regular file`, status 4, and no
+  later operand is edited (`inplace-file-dir-file`).
+- What a script prints goes to the new file, and `w /dev/stdout` still writes
+  to standard output (`inplace-p-goes-to-file`, `inplace-w-stdout`).
+
 ## GNU behaviours kept
 
 Some of GNU sed's behaviour looks accidental, but scripts can see it, so molt
