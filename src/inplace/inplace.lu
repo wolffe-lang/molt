@@ -30,6 +30,28 @@ fn temporary_name(dir: str) -> str {
     name
 }
 
+/// Create a new temporary file (mode 0600) in `dir`, named by `names` while they
+/// last and then at random; a name already taken is passed over. Its path is left
+/// in `temp`. The descriptor, or -1 when no file can be made there (os_error()
+/// says why).
+pub fn create_temporary(dir: str, names: List[str], mut temp: str) -> int {
+    var k = 0
+    loop {
+        temp = if k < names.len then "{dir}/{names[k]}" else temporary_name(dir)
+        k += 1
+        let fd = fs_open_perm(temp, 4, 384) else |e| match e {
+            exists => { -1 },
+            not_found => { -2 },
+            denied => { -2 },
+            invalid => { -2 },
+            unsupported => { -2 },
+            io => { -2 },
+        }
+        if fd >= 0 { return fd }
+        if fd == -2 { return -1 }
+    }
+}
+
 /// The backup name for `path` under `suffix`: the suffix appended, or, when it
 /// holds `*`, the suffix with each `*` the operand as given, directory and all
 /// (GNU sed's `-iold_*` on `d/f` is `old_d/f`, measured).
@@ -118,22 +140,11 @@ pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
             return
         }
         var temp = ""
-        var fd = -1
-        while fd < 0 {
-            temp = temporary_name(dir_of(path))
-            fd = fs_open_perm(temp, 4, 384) else |e| match e {
-                exists => { -1 },
-                not_found => { -2 },
-                denied => { -2 },
-                invalid => { -2 },
-                unsupported => { -2 },
-                io => { -2 },
-            }
-            if fd == -2 {
-                eprint("{st.program}: couldn't open temporary file {temp}: {reason()}")
-                st.status = 4
-                return
-            }
+        let fd = create_temporary(dir_of(path), List[str](), mut temp)
+        if fd < 0 {
+            eprint("{st.program}: couldn't open temporary file {temp}: {reason()}")
+            st.status = 4
+            return
         }
         fs_set_owner_fd(fd, info[6], info[7]) else |_| {}
         fs_set_mode_fd(fd, info[4] & 4095) else |_| {}
