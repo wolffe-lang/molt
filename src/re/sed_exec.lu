@@ -318,6 +318,7 @@ pub fn sed_span(
     from: int,
     choice: int,
 ) -> Span ! SearchErrors {
+    if from <= lo { return sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)? }
     if choice == 1 && sed_ruled_out(r.by_newline, mut w.by_newline, bytes, lo, hi, from) {
         return none
     }
