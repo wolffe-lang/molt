@@ -182,10 +182,13 @@ bytes of both programs on its rows.
     python3 -I tools/check-vendor
     tools/fetch-oracle        # GNU sed 4.10 into .oracle/, in the container
     tools/oracle              # the byte comparison, in the container
+    tools/oracle --root       # the cases that need root (tests/root), as root
     tools/in-container tools/gate
 
 `tools/in-container` runs a command in the pinned image as the calling user
-(podman by default; `MOLT_ENGINE=docker` for docker).
+(podman by default; `MOLT_ENGINE=docker` for docker), or with `--root` as the
+container's root, which the root leg needs: `tools/in-container --root
+tools/oracle --root`. `tools/gate` runs everything else.
 
 When the image is not there, `ci/oracle-image` makes it with no network: every
 package it installs is a file of `ci/oracle-inputs.lock`, named by its size
