@@ -18,3 +18,17 @@
 {"name":"null-data-z2-eq","argv":["-z","="],"stdin":{"base64":"YQA="},"section":"null-data"}
 {"name":"null-data-z2-a","argv":["-z","1a foo"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
 {"name":"null-data-z2-i-c","argv":["-z","-e","1i top","-e","2c mid"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z3-i-multi","argv":["-z","1i\\\nfoo\\\nbar"],"stdin":{"base64":"YQBiAGMA"},"section":"null-data"}
+{"name":"null-data-z3-c-multi","argv":["-z","1c\\\nfoo\\\nbar"],"stdin":{"base64":"YQBiAGMA"},"section":"null-data"}
+{"name":"null-data-z3-a-multi","argv":["-z","1a\\\nfoo\\\nbar"],"stdin":{"base64":"YQBiAGMA"},"section":"null-data"}
+{"name":"null-data-z3-i-escape-n","argv":["-z","1i foo\\nbar"],"stdin":{"base64":"YQBiAGMA"},"section":"null-data"}
+{"name":"null-data-z3-P","argv":["-z","-n","N;P"],"stdin":{"base64":"YQBiAGMA"},"section":"null-data"}
+{"name":"null-data-z3-D-restart","argv":["-z","N;D"],"stdin":{"base64":"YQBiAGMA"},"section":"null-data"}
+{"name":"null-data-z3-newline-in-D","argv":["-z","N;N;s/b/\\n/;P;D"],"stdin":{"base64":"YQBiAGMA"},"section":"null-data"}
+{"name":"null-data-z3-nonl-a","argv":["-z","$a foo"],"stdin":{"base64":"YQBi"},"section":"null-data"}
+{"name":"null-data-z3-nonl-i","argv":["-z","$i foo"],"stdin":{"base64":"YQBi"},"section":"null-data"}
+{"name":"null-data-z3-newline-input","argv":["-z","N;s/^/[/;s/$/]/"],"stdin":{"text":"a\nb\n"},"section":"null-data"}
+{"name":"null-data-z3-eq-last","argv":["-z","-n","$="],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z3-long","argv":["--null-data","p"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z3-long-zero-terminated","argv":["--zero-terminated","p"],"stdin":{"base64":"YQBiAA=="},"section":"null-data"}
+{"name":"null-data-z3-s-two-files","argv":["-z","-s","$p","f1","f2"],"stdin":{"text":""},"files":{"f1":{"base64":"YQBiAA=="},"f2":{"base64":"YwA="}},"section":"null-data"}
