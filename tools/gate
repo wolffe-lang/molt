@@ -28,4 +28,6 @@ tools/check-test
 tools/oracle --bin target/native/molt
 tools/oracle --bin target/release/molt
 python3 -I tools/fetch-oracle.py --verify
-printf 'PASS whole joined gate; SKIP=0\n'
+# The root leg needs the container's root, so it runs apart:
+#   tools/in-container --root bash -c 'python3 -I ci/oracle-harness-test.py && tools/oracle --root'
+printf 'PASS joined gate as the calling user; SKIP=1 (the root leg runs apart, as root)\n'
