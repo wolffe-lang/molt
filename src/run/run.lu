@@ -832,16 +832,7 @@ fn check_subst(mut st: Run, k: int) -> bool {
 // Open w file k (`/dev/stdout` and `/dev/stderr` are the streams); false
 // (reported) when it cannot be opened.
 fn open_wfile(mut st: Run, k: int) -> bool {
-    var refused = false
-    let text = file_name(st.prog.wfiles[k]) else |_| {
-        eprint_name(st.program, "couldn't open file ", st.prog.wfiles[k], not_utf8_reason())
-        refused = true
-        ""
-    }
-    if refused {
-        st.status = 4
-        return false
-    }
+    let text = name_text(st.prog.wfiles[k])
     if text == "/dev/stdout" {
         (mut st.wouts).push(0)
     } else if text == "/dev/stderr" {
