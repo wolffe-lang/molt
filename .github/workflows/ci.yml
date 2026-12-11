@@ -172,6 +172,10 @@ jobs:
       - name: GNU oracle, release
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: tools/in-container tools/oracle --bin target/release/molt
+      # tests/root: -i with owners, as root and as a user; the harness's root-only tests first.
+      - name: GNU oracle, the root leg (owners, as root and as a user)
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
+        run: tools/in-container --root bash -c 'python3 -I ci/oracle-harness-test.py && tools/oracle --root --bin target/native/molt'
       # After both comparisons, whatever came before: no run compares against another binary.
       - name: The staged oracle is the pinned binary
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
@@ -187,6 +191,8 @@ jobs:
             .oracle/identity.json
             target/oracle/summary.json
             target/oracle/diffs
+            target/oracle-root/summary.json
+            target/oracle-root/diffs
             target/tests
   macos:
     needs: plan
