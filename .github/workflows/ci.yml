@@ -95,6 +95,10 @@ jobs:
       - run: python3 -I ci/oracle-pin-test.py
       - run: python3 -I ci/oracle-harness-test.py
       - run: python3 -I ci/speed-test.py
+      - run: python3 -I ci/oracle-reference-test.py
+      - name: two builds, one digest, a static x86-64 executable (ci/mkmolt-test.py)
+        run: python3 -I ci/mkmolt-test.py
+      - run: python3 -I ci/pax-posture-test.py
       - name: the generated slice is current and at its floor (tools/m1-cases)
         run: python3 -I tools/m1-cases
       - run: python3 -I tools/check-public-text --self-test
@@ -173,6 +177,17 @@ jobs:
       - name: GNU oracle, release
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: tools/in-container tools/oracle --bin target/release/molt
+      # The static build PAX runs: built twice and refused unless both have one digest.
+      - name: The static build, twice (tools/mkmolt)
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
+        run: tools/in-container tools/mkmolt target/mkmolt
+      # Its live run against the pinned GNU sed; only a run with nothing wrong writes the reference.
+      - name: GNU oracle, the static build, capturing GNU sed's outcomes
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
+        run: tools/in-container tools/oracle --bin target/mkmolt/molt --capture-reference target/pax-reference.json.gz
+      - name: PAX posture, the static build with no network, no locale data and no GNU sed (its outcomes replayed)
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
+        run: tools/pax-posture
       # tests/root: -i with owners, as root and as a user; the harness's root-only tests first.
       - name: GNU oracle, the root leg (owners, as root and as a user)
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
@@ -194,6 +209,10 @@ jobs:
             target/oracle/diffs
             target/oracle-root/summary.json
             target/oracle-root/diffs
+            target/mkmolt/sums.txt
+            target/mkmolt/about.txt
+            target/pax-reference.json.gz
+            target/pax-posture
             target/tests
   macos:
     needs: plan
