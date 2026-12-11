@@ -19,3 +19,7 @@
   `first~step`, `addr,+N`, `addr,~N` and `0,/re/`; ranges close at each file
   under `-s` and `-i`; GNU sed's message places for every new error, and its
   regex dialect at the edges found by an exhaustive corpus of short patterns.
+- `s` asks the regex engine's literal prefilter, and its DFA when the pattern
+  has no anchor or word edge, before it searches a line for a match; under `g`
+  each later search asks the prefilter over the rest of the line. A line that
+  cannot match is not searched (README, "Memory and speed").
