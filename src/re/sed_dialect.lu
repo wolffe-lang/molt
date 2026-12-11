@@ -3,11 +3,17 @@
 // which the carried parser reads: measured with black-box runs of GNU sed 4.10
 // (POSIX XBD 9 and GNU sed's manual for the syntax; no GNU source read).
 //
-// sed's ERE refuses a repetition operator with nothing before it, at the start
-// of the pattern, after `(`, after `|` and after a leading `^`; an ERE `{` with
-// no closing `}` is "Unmatched \{", and an ERE `)` with no `(` is "Unmatched ) or
-// \)". grep reads all three literally. The escapes sed
-// adds (`\n`, `\t`) are bytes already when a pattern gets here.
+// sed's ERE refuses a repetition operator with nothing before it: at the start
+// of the pattern, after `(`, after `|`, and after `^` or `$` anywhere. An ERE `{`
+// must start an interval (digits, at most one comma, then `}`, the low count no
+// more than the high, each at most 32767): with no `}` after it at all it is
+// "Unmatched \{", else "Invalid content of \{\}". An ERE `)` with no `(` is
+// "Unmatched ) or \)". In both syntaxes `\1` to `\9` must name a group closed
+// before them in the same branch (or in a group that encloses the branch
+// closing first). grep reads several of these on, or reports another error
+// first; sed reports the first it meets, left to right. In BRE a `$` before a
+// bare `)` or `|` (literal there) is literal too. The escapes sed adds (`\n`,
+// `\t`, `\a`) are bytes already when a pattern gets here.
 
 // A character as the byte it is (ASCII here).
 fn sed_ch(c: char) -> byte {
@@ -36,45 +42,118 @@ fn sed_bracket_end(pat: List[byte], at: int) -> int {
     pat.len
 }
 
+// The error of the ERE interval whose `{` is at `at`, or "".
+fn sed_interval_error(pat: List[byte], at: int) -> str {
+    var j = at + 1
+    var low = -1
+    var value = -1
+    var commas = 0
+    while j < pat.len && (pat[j] >= sed_ch('0') && pat[j] <= sed_ch('9') || pat[j] == sed_ch(',')) {
+        if pat[j] == sed_ch(',') {
+            commas += 1
+            low = value
+            value = -1
+        } else {
+            value = (if value < 0 then 0 else value) * 10 + (pat[j] - sed_ch('0')) as int
+            if value > 32768 { value = 32768 }
+        }
+        j += 1
+    }
+    let closed = j < pat.len && pat[j] == sed_ch('}')
+    if !closed {
+        while j < pat.len && pat[j] != sed_ch('}') { j += 1 }
+        return if j < pat.len then "Invalid content of \\{{\\}}" else "Unmatched \\{{"
+    }
+    if j == at + 1 || commas > 1 || commas == 1 && low >= 0 && value >= 0 && low > value {
+        return "Invalid content of \\{{\\}}"
+    }
+    if low > 32767 || value > 32767 { return "Regular expression too big" }
+    ""
+}
+
 /// GNU sed's error for a pattern its dialect refuses where grep's reads on, or "".
 pub fn sed_dialect_error(pat: List[byte], extended: bool) -> str {
-    if !extended { return "" }
     var start = true
-    var depth = 0
+    // Back references: bit k of `closed` is group k, closed where a reference
+    // can see it. The whole pattern, then each open group, keeps three ints:
+    // its number, the bits at its start (each branch starts from them), and
+    // the bits its finished branches closed.
+    var closed = 0
+    var frames = [0, 0, 0]
+    var groups = 0
     var i = 0
     while i < pat.len {
         let b = pat[i]
-        if b == sed_ch('\\') {
-            i += 2
-            start = false
-            continue
-        }
         if b == sed_ch('[') {
             i = sed_bracket_end(pat, i)
             start = false
             continue
         }
-        let quantifier = b == sed_ch('*') ||
-            b == sed_ch('+') ||
-            b == sed_ch('?') ||
-            b == sed_ch('{')
-        if quantifier && start { return "Invalid preceding regular expression" }
-        if b == sed_ch('{') {
-            var j = i + 1
-            while j < pat.len &&
-                (pat[j] >= sed_ch('0') && pat[j] <= sed_ch('9') || pat[j] == sed_ch(',')) {
-                j += 1
+        // `(`, `)` and `|` as operators: bare in ERE, after `\` in BRE.
+        var op = 0 as byte
+        if b == sed_ch('\\') {
+            let n = if i + 1 < pat.len then pat[i + 1] else 0 as byte
+            if n >= sed_ch('1') && n <= sed_ch('9') && (closed & 1 << (n - sed_ch('0')) as int) == 0 {
+                return "Invalid back reference"
             }
-            if j == pat.len { return "Unmatched \\{{" }
+            if !extended { op = n }
+            start = false
+            i += 1
+        } else if extended {
+            op = b
+            let repeat = b == sed_ch('*') || b == sed_ch('+') || b == sed_ch('?') || b == sed_ch('{')
+            if repeat && start { return "Invalid preceding regular expression" }
+            if b == sed_ch('{') {
+                let error = sed_interval_error(pat, i)
+                if error != "" { return error }
+            }
+            if b == sed_ch(')') && frames.len == 3 { return "Unmatched ) or \\)" }
+            start = b == sed_ch('(') || b == sed_ch('|') || b == sed_ch('^') || b == sed_ch('$')
         }
-        if b == sed_ch('(') { depth += 1 }
-        if b == sed_ch(')') {
-            if depth == 0 { return "Unmatched ) or \\)" }
-            depth -= 1
+        let top = frames.len - 3
+        if op == sed_ch('(') {
+            groups += 1
+            for x in [groups, closed, 0] { (mut frames).push(x) }
+        } else if op == sed_ch('|') {
+            frames[top + 2] = frames[top + 2] | closed
+            closed = frames[top + 1]
+        } else if op == sed_ch(')') && top > 0 {
+            closed = closed | frames[top + 2]
+            if frames[top] <= 9 { closed = closed | 1 << frames[top] }
+            frames = frames[0..top]
         }
-        let caret_at_start = b == sed_ch('^') && start
-        start = b == sed_ch('(') || b == sed_ch('|') || caret_at_start
         i += 1
     }
     ""
+}
+
+/// The pattern the carried parser reads for a sed pattern: in BRE a `$` before
+/// a bare `)` or `|` is escaped, a literal there as GNU sed reads it.
+pub fn sed_dialect_pattern(pat: List[byte], extended: bool) -> List[byte] {
+    var out = List[byte]()
+    var i = 0
+    while i < pat.len {
+        let b = pat[i]
+        if b == sed_ch('[') {
+            let end = sed_bracket_end(pat, i)
+            while i < end {
+                (mut out).push(pat[i])
+                i += 1
+            }
+            continue
+        }
+        if b == sed_ch('\\') && i + 1 < pat.len {
+            (mut out).push(b)
+            (mut out).push(pat[i + 1])
+            i += 2
+            continue
+        }
+        let next = if i + 1 < pat.len then pat[i + 1] else 0 as byte
+        if !extended && b == sed_ch('$') && (next == sed_ch(')') || next == sed_ch('|')) {
+            (mut out).push(sed_ch('\\'))
+        }
+        (mut out).push(b)
+        i += 1
+    }
+    out
 }

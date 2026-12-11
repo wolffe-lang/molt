@@ -1,0 +1,71 @@
+// molt's own tests of sed's regex dialect where it parts from grep's (GNU sed
+// 4.10's answers, measured). In these strings `{{` and `}}` are a brace.
+
+fn dialect_text(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() { (mut out).push(b) }
+    out
+}
+
+fn dialect_error(s: str, extended: bool) -> str {
+    sed_dialect_error(dialect_text(s), extended)
+}
+
+fn dialect_rewrite(s: str, extended: bool) -> str {
+    str_from_utf8(sed_dialect_pattern(dialect_text(s), extended)) else "?"
+}
+
+fn test_sed_dialect_repeat_after_an_anchor() {
+    for p in ["*a", "a|*", "(+a)", "^*", "a^*", "$*", "a$+", "x$?y", "a${{1}}", "a|$*", "($*)"] {
+        assert(dialect_error(p, true) == "Invalid preceding regular expression", p)
+    }
+    assert(dialect_error("a^*", false) == "" && dialect_error("a$", true) == "", "BRE, and $ last")
+}
+
+fn test_sed_dialect_interval_contents() {
+    for p in ["a{{a", "a{{*", "a{{,", "a{{1", "a{{1,2"] {
+        assert(dialect_error(p, true) == "Unmatched \\{{", p)
+    }
+    for p in [
+        "a{{}}",
+        "a{{1a}}",
+        "a{{1,a}}",
+        "a{{1,2,3}}",
+        "a{{1,,2}}",
+        "a{{2,1}}",
+        "a{{ 1}}",
+        "a{{-1}}",
+        "a{{[}}]",
+        "a{{a}}b{{",
+    ] {
+        assert(dialect_error(p, true) == "Invalid content of \\{{\\}}", p)
+    }
+    for p in ["a{{,}}", "a{{,5}}", "a{{0}}", "a{{1}}{{2}}", "a{{1}}}}", "a}}", "a{{32767}}"] {
+        assert(dialect_error(p, true) == "", p)
+    }
+    assert(dialect_error("a{{32768}}", true) == "Regular expression too big", "a{32768}")
+}
+
+fn test_sed_dialect_back_references() {
+    for p in ["\\1{{", "\\1)", "a\\1", "(a\\1)", "(a)\\2", "(\\1)", "(a)|\\1", "((a)|\\2)", "(a)\\1|\\1", "(a)|(b)\\1"] {
+        assert(dialect_error(p, true) == "Invalid back reference", p)
+    }
+    for p in ["(a)\\1", "((a)|b)\\2", "(a|(b))\\2", "(a)(b|\\1)", "((a))\\2", "(a|b)\\1"] {
+        assert(dialect_error(p, true) == "", p)
+    }
+    for p in ["\\(a\\1\\)", "\\1\\{{", "\\(a\\)\\2", "\\(a\\)\\|\\1"] {
+        assert(dialect_error(p, false) == "Invalid back reference", p)
+    }
+    assert(dialect_error("\\(\\(a\\)\\|b\\)\\2", false) == "", "BRE across a branch")
+    assert(dialect_error("[\\1]", true) == "" && dialect_error("\\)", true) == "", "in a bracket; escaped")
+    assert(dialect_error(")", true) == "Unmatched ) or \\)", "ERE )")
+}
+
+fn test_sed_dialect_bre_dollar_before_a_bare_paren_or_bar() {
+    assert(dialect_rewrite("$)*", false) == "\\$)*", "$)*")
+    assert(dialect_rewrite("a$|*", false) == "a\\$|*", "a$|*")
+    for p in ["$\\)", "a$", "$$", "[$)]", "\\$)", "$*"] {
+        assert(dialect_rewrite(p, false) == p, p)
+    }
+    assert(dialect_rewrite("$)", true) == "$)", "ERE")
+}

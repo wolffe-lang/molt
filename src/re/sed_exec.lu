@@ -57,14 +57,15 @@ fn sed_holds(pat: List[byte], lo: int, hi: int, b: byte) -> bool {
 
 /// Compile a sed pattern (sed's escapes already bytes). `invalid` leaves GNU's
 /// text in `d`: the dialect's own errors first, then the carried parser's.
-pub fn sed_compile(pat: List[byte], extended: bool, icase: bool, mut d: Diagnostics) -> SedRegex ! {
+pub fn sed_compile(given: List[byte], extended: bool, icase: bool, mut d: Diagnostics) -> SedRegex ! {
     invalid,
 } {
-    let refused = sed_dialect_error(pat, extended)
+    let refused = sed_dialect_error(given, extended)
     if refused != "" {
         message(mut d, 0, false, refused)
         return invalid
     }
+    let pat = sed_dialect_pattern(given, extended)
     let newline_options = sed_options(extended, icase, 10 as byte)
     let by_newline = compile([copy pat], newline_options, mut d)?
     let by_nul = compile([copy pat], sed_options(extended, icase, 0 as byte), mut d)?
