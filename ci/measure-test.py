@@ -48,6 +48,13 @@ class Verdict(unittest.TestCase):
         self.assertEqual(measure.verdict([growth('g', 4 * 140000 + 8193, 140000)]),
                          ['g: molt peaks at 568193 KiB, over 4 x GNU sed\'s 140000 + 8192'])
 
+    def test_a_growth_row_takes_its_own_multiple(self):
+        row = growth('h', 3 * 50000 + 8193, 50000)
+        row['times'] = 3
+        self.assertEqual(measure.verdict([row]), ["h: molt peaks at 158193 KiB, over 3 x GNU sed's 50000 + 8192"])
+        row['sizes']['small']['molt']['peak_kib'] = 3 * 50000 + 8192
+        self.assertEqual(measure.verdict([row]), [])
+
     def test_outputs_that_differ_fail(self):
         failures = measure.verdict([growth('g', 1000, 1000, out='b')])
         self.assertEqual(failures, ['g: small: molt and GNU sed give different output or status'])
