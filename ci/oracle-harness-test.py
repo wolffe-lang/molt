@@ -103,6 +103,11 @@ class Run(unittest.TestCase):
         out = self.run_case({'argv': ['-c', 'echo "sed: couldn\'t open temporary file ./sedAb12Z9: Permission denied" >&2']})
         self.assertEqual(out[1], "sed: couldn't open temporary file ./sedXXXXXX: Permission denied\n")
 
+    def test_a_repeat_gives_the_text_that_many_times(self):
+        out = self.run_case({'argv': ['-c', 'wc -c < f; head -c 6 f'], 'files': {'f': {'text': 'ab', 'repeat': 5000}},
+                             'stdin': {'text': 'x', 'repeat': 3}})
+        self.assertEqual(bytes.fromhex(out[0]).split(), [b'10000', b'ababab'])
+
     def test_a_failed_rename_masks_the_temporary_name(self):
         out = self.run_case({'argv': ['-c', 'echo "sed: cannot rename ./sedAb12Z9 to f: Operation not permitted" >&2; '
                                             'echo "sed: cannot rename d/sedAb12Z9: Operation not permitted" >&2']})
