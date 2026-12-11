@@ -3,7 +3,9 @@
 // picks submatches"). The search finds the whole match (leftmost, then
 // longest); this walk then takes the first path, in priority order, from its
 // start to its end, and reads the groups off that path:
-// - an alternation tries its branches in written order, empty branches last;
+// - an alternation is two sides as the parser nests them (a|b|c is (a|b)|c),
+//   tried in written order, except that a side that can only match empty (an
+//   empty branch, a repeat with no copies, or a sequence of those) goes second;
 // - a group is set when it closes, and keeps its value when a later iteration
 //   does not enter it;
 // - a repeat with no upper bound, or with exactly one optional iteration past
@@ -111,6 +113,16 @@ fn cap_chain(p: Parser, n: int, op: int) -> List[int] {
     items
 }
 
+// Whether node n matches only the empty string by its form: empty, a repeat
+// with no copies, or a sequence of those (a group or an alternation is not).
+fn cap_nothing(p: Parser, n: int) -> bool {
+    let node = copy p.nodes[n]
+    if node.op == EMPTY_NODE { return true }
+    if node.op == REPEAT_NODE { return node.upper == 0 }
+    if node.op == CAT_NODE { return cap_nothing(p, node.a) && cap_nothing(p, node.b) }
+    false
+}
+
 // Emit node n, to continue at next; its first instruction.
 fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
     let node = copy p.nodes[n]
@@ -126,22 +138,17 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
         return at
     }
     if node.op == ALT_NODE {
-        let branches = cap_chain(p, n, ALT_NODE)
-        var order = List[int]()
-        for b in branches {
-            if p.nodes[b].op != EMPTY_NODE { (mut order).push(b) }
+        // Two sides as the parser nests them (a|b|c is (a|b)|c); a side that
+        // can only match empty goes second.
+        var first = node.a
+        var second = node.b
+        if cap_nothing(p, first) && !cap_nothing(p, second) {
+            first = node.b
+            second = node.a
         }
-        for b in branches {
-            if p.nodes[b].op == EMPTY_NODE { (mut order).push(b) }
-        }
-        var at = cap_node(mut c, p, order[order.len - 1], next)
-        var i = order.len - 2
-        while i >= 0 {
-            let first = cap_node(mut c, p, order[i], next)
-            at = cap_emit(mut c, SPLIT, first, at, 0, 0, 0)
-            i -= 1
-        }
-        return at
+        let later = cap_node(mut c, p, second, next)
+        let earlier = cap_node(mut c, p, first, next)
+        return cap_emit(mut c, SPLIT, earlier, later, 0, 0, 0)
     }
     if node.op == GROUP_NODE {
         if node.arg > 9 { return cap_node(mut c, p, node.a, next) }
