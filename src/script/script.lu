@@ -894,7 +894,7 @@ fn command(mut c: Cursor, mut f: Failure, mut prog: Program, mut open: Open) -> 
             fail(mut f, c, c.at, "unexpected '}}'")
             return invalid
         }
-        if a1.kind != NONE {
+        if cmd.a1.kind != NONE {
             fail(mut f, c, c.at, "'}}' doesn't want any addresses")
             return invalid
         }
@@ -906,7 +906,7 @@ fn command(mut c: Cursor, mut f: Failure, mut prog: Program, mut open: Open) -> 
         prog.commands[k].jump = prog.commands.len
         end_of_command(mut c, mut f)?
     } else if name == ch(':') {
-        if a1.kind != NONE {
+        if cmd.a1.kind != NONE {
             fail(mut f, c, c.at, ": doesn't want any addresses")
             return invalid
         }
@@ -1034,8 +1034,7 @@ pub fn resolve(mut prog: Program) -> int {
 fn label_at(prog: Program, name: List[byte]) -> int {
     var k = prog.commands.len - 1
     while k >= 0 {
-        let cmd = prog.commands[k]
-        if cmd.name == ch(':') && same(prog.labels[cmd.label], name) { return k }
+        if prog.commands[k].name == ch(':') && same(prog.labels[prog.commands[k].label], name) { return k }
         k -= 1
     }
     -1
