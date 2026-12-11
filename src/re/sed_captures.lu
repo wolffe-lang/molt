@@ -11,7 +11,9 @@
 //   the first one, and ends the loop; iterations still owed to the minimum
 //   after the first are met by empty matches that set no group;
 // - any other repeat is that many copies of its operand in order, each
-//   optional one present when it can be, even empty.
+//   optional one present when it can be, even empty; with no minimum (X{0,n},
+//   n >= 2) the most copies come first, then fewer, each count in priority
+//   order.
 // The program is compiled from the carried parser's tree, never from the
 // carried compiler's program, so no carried byte changes.
 
@@ -26,6 +28,14 @@ const CAP_LOOP: int = 33
 const CAP_LOOP_END: int = 34
 
 const CAP_ACCEPT: int = 35
+
+const CAP_COPIES_INIT: int = 36
+
+const CAP_COPIES_FEWER: int = 37
+
+const CAP_COPIES: int = 38
+
+const CAP_COPIES_END: int = 39
 
 /// The walk gives up past this many steps (the message names the bound).
 pub const CAP_STEPS: int = 20000000
@@ -135,6 +145,17 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
             c.prog[head].x = body
             c.prog[head].z = tail
             return cap_emit(mut c, CAP_LOOP_INIT, head, 0, j, 0, 0)
+        }
+        if node.lower == 0 && node.upper >= 2 {
+            // Copies with no minimum: n copies first, then n - 1, and so on to
+            // none, each count in priority order. One body under a counter.
+            let j = c.loops
+            c.loops += 1
+            let head = cap_emit(mut c, CAP_COPIES, 0, next, j, 0, 0)
+            let tail = cap_emit(mut c, CAP_COPIES_END, head, 0, j, 0, 0)
+            c.prog[head].x = cap_node(mut c, p, node.a, tail)
+            let fewer = cap_emit(mut c, CAP_COPIES_FEWER, head, 0, j, 0, 0)
+            return cap_emit(mut c, CAP_COPIES_INIT, head, fewer, j, 0, node.upper)
         }
         var at = next
         var k = node.upper
@@ -294,6 +315,32 @@ fn cap_walk(
                 ok = true
             } else if op == CAP_LOOP_INIT {
                 cap_set(mut st, CAP_LOOPS + 2 * inst.arg, 0)
+                pc = inst.x
+                ok = true
+            } else if op == CAP_COPIES_INIT {
+                // registers: the copies taken, then the count this path wants
+                cap_set(mut st, CAP_LOOPS + 2 * inst.arg, 0)
+                cap_set(mut st, CAP_LOOPS + 2 * inst.arg + 1, inst.upper)
+                (mut st.frames).push(inst.y)
+                (mut st.frames).push(pos)
+                (mut st.frames).push(st.trail.len)
+                pc = inst.x
+                ok = true
+            } else if op == CAP_COPIES_FEWER {
+                let want = st.regs[CAP_LOOPS + 2 * inst.arg + 1]
+                if want > 0 {
+                    cap_set(mut st, CAP_LOOPS + 2 * inst.arg + 1, want - 1)
+                    (mut st.frames).push(pc)
+                    (mut st.frames).push(pos)
+                    (mut st.frames).push(st.trail.len)
+                    pc = inst.x
+                    ok = true
+                }
+            } else if op == CAP_COPIES {
+                pc = if st.regs[CAP_LOOPS + 2 * inst.arg] < st.regs[CAP_LOOPS + 2 * inst.arg + 1] then inst.x else inst.y
+                ok = true
+            } else if op == CAP_COPIES_END {
+                cap_set(mut st, CAP_LOOPS + 2 * inst.arg, st.regs[CAP_LOOPS + 2 * inst.arg] + 1)
                 pc = inst.x
                 ok = true
             } else if op == CAP_LOOP {
