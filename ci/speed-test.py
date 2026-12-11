@@ -21,6 +21,20 @@ class Rows(unittest.TestCase):
         self.assertEqual(row['ratio_before'], 1.0)
         self.assertEqual(row['output'], {'sha256': 'aa', 'bytes': 10})
 
+    def test_a_control_within_three_percent_keeps_the_row(self):
+        row = speed.row_summary('r', ['p'], {'molt': [2.0], 'gnu': [1.0], 'gnu-again': [1.03]}, {(0, 'aa', 10)})
+        self.assertEqual(row['control'], 1.03)
+        self.assertFalse(row['void'])
+
+    def test_a_control_past_three_percent_voids_the_row(self):
+        for again in (1.031, 0.969):
+            row = speed.row_summary('r', ['p'], {'molt': [2.0], 'gnu': [1.0], 'gnu-again': [again]}, {(0, 'aa', 10)})
+            self.assertTrue(row['void'], again)
+
+    def test_the_programs_run_in_one_order_each_round(self):
+        self.assertEqual(speed.round_order(['molt', 'gnu', 'before', 'gnu-again']), ['molt', 'gnu', 'before', 'gnu-again'])
+        self.assertEqual(speed.round_order(['molt', 'gnu', 'gnu-again']), ['molt', 'gnu', 'gnu-again'])
+
     def test_programs_that_disagree_are_refused(self):
         with self.assertRaises(SystemExit) as e:
             speed.row_summary('r', ['p'], {'molt': [1.0], 'gnu': [1.0]}, {(0, 'aa', 10), (0, 'bb', 10)})
