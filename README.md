@@ -236,6 +236,9 @@ bytes of both programs on its rows.
     tools/fetch-oracle        # GNU sed 4.10 into .oracle/, in the container
     tools/oracle              # the byte comparison, in the container
     tools/oracle --root       # the cases that need root (tests/root), as root
+    tools/mkmolt target/mkmolt   # the static build, twice (below, On PAX)
+    tools/pax-posture         # the static build in PAX's posture (below)
+    python3 -I tools/speed.py --output target/speed.json   # timed; not gated
     tools/in-container tools/gate
 
 `tools/in-container` runs a command in the pinned image as the calling user
@@ -260,6 +263,26 @@ failure, not a verdict.
 ## On PAX
 
 molt is meant to ship on PAX as `/bin/molt`, with `/bin/sed` a link to it.
+PAX runs fully static x86-64 executables. `tools/in-container tools/mkmolt
+target/mkmolt` builds molt with `cc -static` twice, and refuses the result
+unless both builds have one sha256. The binary's own ELF headers must then
+say ET_EXEC and x86-64, with no PT_INTERP and no PT_DYNAMIC segment.
+`target/mkmolt/sums.txt` names it as `molt <sha256> <bytes>`; `about.txt`
+gives the stripped size and the `libc.a` it linked.
+
+The static binary is checked in PAX's posture too. Its live run against the
+pinned GNU sed keeps GNU's outcomes: `tools/oracle --bin target/mkmolt/molt
+--capture-reference target/pax-reference.json.gz`, written only when nothing
+differs. `tools/pax-posture` replays them in the same image with:
+- no network;
+- the locale data and the image's own `sed` removed;
+- no `.oracle/`, so GNU sed is not there and never runs;
+- the replay run as a user.
+
+The replay refuses a case changed since the capture, a case the capture never
+saw, and a reference taken against another oracle pin. CI's Linux job runs all
+three. What PAX's own kernel does with `rename`, `fchmod` and `fchown` is not
+checked here.
 
 ## Licence
 
