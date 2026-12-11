@@ -177,6 +177,10 @@ jobs:
       - name: GNU oracle, the root leg (owners, as root and as a user)
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: tools/in-container --root bash -c 'python3 -I ci/oracle-harness-test.py && tools/oracle --root --bin target/native/molt'
+      # Peak memory against GNU sed's on 1 and 16 MiB inputs (tools/measure.py); the gate's own test first.
+      - name: Memory rows, gated
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
+        run: tools/in-container bash -c 'python3 -I ci/measure-test.py && python3 -I tools/measure.py --bin target/release/molt'
       # After both comparisons, whatever came before: no run compares against another binary.
       - name: The staged oracle is the pinned binary
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
@@ -194,6 +198,7 @@ jobs:
             target/oracle/diffs
             target/oracle-root/summary.json
             target/oracle-root/diffs
+            target/memory.json
             target/tests
   macos:
     needs: plan
