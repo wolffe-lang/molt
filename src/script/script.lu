@@ -53,8 +53,13 @@ pub struct Addr {
 pub struct Pattern {
     bytes: List[byte],
     icase: bool,
+    /// Whether -E was in force when its piece was given.
+    extended: bool,
     expression: int,
     at: int,
+    /// For a piece from -f: the file's name and the line, else empty.
+    file: List[byte],
+    line: int,
 }
 
 /// A replacement piece: literal bytes, or the group `group` (0 is the whole match).
@@ -148,18 +153,35 @@ pub fn program_new() -> Program {
     }
 }
 
-// What one piece leaves open for the next: blocks, and a text a `\` at the
-// piece's end carried on.
-struct Open {
+/// What one piece leaves open for the next: blocks, and a text a `\` at the
+/// piece's end carried on.
+pub struct Open {
     /// The command index of each open `{`, innermost last.
     blocks: List[int],
-    /// The piece each open `{` is in.
+    /// Where each open `{` is: its -e piece's number, or its -f file and line.
     pieces: List[int],
+    files: List[List[byte]],
+    lines: List[int],
     /// The text that goes on into the next piece, or -1.
     text: int,
     /// Whether that text's next line starts with a newline (false right after
     /// `a\`, `i\` or `c\`).
     newline: bool,
+    /// Whether a piece has been read: `#n` counts only at the script's start.
+    started: bool,
+}
+
+/// Nothing open yet.
+pub fn open_new() -> Open {
+    Open {
+        blocks: List[int](),
+        pieces: List[int](),
+        files: List[List[byte]](),
+        lines: List[int](),
+        text: -1,
+        newline: false,
+        started: false,
+    }
 }
 
 /// A script error: GNU's text, and where (`positioned` false: no position).
@@ -168,12 +190,53 @@ pub struct Failure {
     expression: int,
     at: int,
     positioned: bool,
+    /// For a piece from -f: the file's name and the line, else empty.
+    file: List[byte],
+    line: int,
+}
+
+/// A failure with nothing in it yet.
+pub fn failure_new() -> Failure {
+    Failure { text: List[byte](), expression: 0, at: 0, positioned: false, file: List[byte](), line: 0 }
+}
+
+/// Where a message places an error, as GNU sed words it: `-e expression #N,
+/// char M` for an -e piece (or the script operand), `file F line L` for -f.
+pub fn place_text(file: List[byte], line: int, expression: int, at: int) -> List[byte] {
+    if file.len == 0 { return own("-e expression #{expression}, char {at}") }
+    var out = own("file ")
+    append(mut out, file)
+    append(mut out, " line {line}".bytes())
+    out
+}
+
+/// A failure's place, then `: ` and its text.
+pub fn failure_text(f: Failure) -> List[byte] {
+    var out = place_text(f.file, f.line, f.expression, f.at)
+    append(mut out, ": ".bytes())
+    append(mut out, f.text)
+    out
 }
 
 struct Cursor {
     text: List[byte],
     at: int,
     expression: int,
+    /// For a piece from -f: the file's name, else empty.
+    file: List[byte],
+    extended: bool,
+}
+
+// The line of a -f piece that position `at` is on: one more than the newlines
+// read before it.
+fn line_at(c: Cursor, at: int) -> int {
+    var line = 1
+    var i = 0
+    while i < at && i < c.text.len {
+        if c.text[i] == 10 as byte { line += 1 }
+        i += 1
+    }
+    line
 }
 
 // A character as the byte it is (ASCII here).
@@ -193,10 +256,7 @@ fn append(mut out: List[byte], b: List[byte]) {
 }
 
 fn fail(mut f: Failure, c: Cursor, at: int, message: str) {
-    f.text = own(message)
-    f.expression = c.expression
-    f.at = at
-    f.positioned = true
+    fail_bytes(mut f, c, at, own(message))
 }
 
 fn fail_bytes(mut f: Failure, c: Cursor, at: int, message: List[byte]) {
@@ -204,6 +264,8 @@ fn fail_bytes(mut f: Failure, c: Cursor, at: int, message: List[byte]) {
     f.expression = c.expression
     f.at = at
     f.positioned = true
+    f.file = copy c.file
+    f.line = line_at(c, at)
 }
 
 fn peek(c: Cursor) -> int {
@@ -327,7 +389,21 @@ fn regex_flags(mut c: Cursor, mut f: Failure, mut p: Pattern) -> () ! {invalid} 
 }
 
 fn pattern_of(c: Cursor, bytes: List[byte]) -> Pattern {
-    Pattern { bytes: copy bytes, icase: false, expression: c.expression, at: c.at }
+    Pattern {
+        bytes: copy bytes,
+        icase: false,
+        extended: c.extended,
+        expression: c.expression,
+        at: c.at,
+        file: copy c.file,
+        line: line_at(c, c.at),
+    }
+}
+
+// A regex's errors are placed where its command ends.
+fn place(mut p: Pattern, c: Cursor) {
+    p.at = c.at
+    p.line = line_at(c, c.at)
 }
 
 // A regex that is the empty regex reuses the last one; there must be one.
@@ -380,7 +456,7 @@ fn address(mut c: Cursor, mut f: Failure, mut prog: Program, second: bool) -> Ad
         }
         var p = pattern_of(c, bytes)
         regex_flags(mut c, mut f, mut p)?
-        p.at = c.at
+        place(mut p, c)
         a.kind = REGEX
         a.regex = add_regex(mut prog, c, mut f, p)?
         return a
@@ -532,6 +608,8 @@ fn subst(mut c: Cursor, mut f: Failure, mut prog: Program) -> int ! {invalid} {
                 (mut name).push(c.text[c.at])
                 c.at += 1
             }
+            // The name takes the newline that ends it.
+            if c.at < c.text.len { c.at += 1 }
             if name.len == 0 {
                 fail(mut f, c, c.at, "missing filename in r/R/w/W commands")
                 return invalid
@@ -544,7 +622,7 @@ fn subst(mut c: Cursor, mut f: Failure, mut prog: Program) -> int ! {invalid} {
         }
     }
     if s.nth == 0 { s.nth = 1 }
-    p.at = c.at
+    place(mut p, c)
     s.regex = add_regex(mut prog, c, mut f, p)?
     (mut prog.substs).push(s)
     (mut prog.steps).push(Step { kind: SUBST_STEP, index: prog.substs.len - 1 })
@@ -805,6 +883,8 @@ fn command(mut c: Cursor, mut f: Failure, mut prog: Program, mut open: Open) -> 
         // The commands after it follow at once; its `}` sets where it jumps.
         (mut open.blocks).push(prog.commands.len)
         (mut open.pieces).push(c.expression)
+        (mut open.files).push(copy c.file)
+        (mut open.lines).push(line_at(c, c.at))
     } else if name == ch('}') {
         if open.blocks.len == 0 {
             fail(mut f, c, c.at, "unexpected '}}'")
@@ -817,6 +897,8 @@ fn command(mut c: Cursor, mut f: Failure, mut prog: Program, mut open: Open) -> 
         let k = open.blocks[open.blocks.len - 1]
         open.blocks = open.blocks[0..open.blocks.len - 1]
         open.pieces = open.pieces[0..open.pieces.len - 1]
+        open.files = open.files[0..open.files.len - 1]
+        open.lines = open.lines[0..open.lines.len - 1]
         prog.commands[k].jump = prog.commands.len
         end_of_command(mut c, mut f)?
     } else if name == ch(':') {
@@ -850,51 +932,78 @@ fn command(mut c: Cursor, mut f: Failure, mut prog: Program, mut open: Open) -> 
     (mut prog.commands).push(cmd)
 }
 
-/// Parse the script pieces in order into one program.
+/// Parse -e pieces in order into one program (the -e numbers 1, 2, ...).
 pub fn parse(pieces: List[List[byte]], mut f: Failure) -> Program ! {invalid} {
     var prog = program_new()
     parse_into(pieces, mut prog, mut f)?
     prog
 }
 
-/// Parse the script pieces in order into prog. On an error prog holds what was
-/// read before it, so that its setup steps can run first: GNU sed takes them
-/// as it reads, and reports their errors before a later parse error.
+/// Parse -e pieces in order into prog, then check what is left open. On an
+/// error prog holds what was read before it, so that its setup steps can run
+/// first: GNU sed takes them as it reads, and reports their errors before a
+/// later parse error.
 pub fn parse_into(pieces: List[List[byte]], mut prog: Program, mut f: Failure) -> () ! {invalid} {
-    var open = Open { blocks: List[int](), pieces: List[int](), text: -1, newline: false }
+    var open = open_new()
     var n = 0
     while n < pieces.len {
-        var c = Cursor { text: copy pieces[n], at: 0, expression: n + 1 }
-        // POSIX: the script's first two characters `#n` suppress the default output.
-        if n == 0 && c.text.len >= 2 && c.text[0] == ch('#') && c.text[1] == ch('n') {
-            prog.quiet = true
-        }
-        if open.text >= 0 {
-            if open.newline { (mut prog.texts[open.text]).push(ch('\n')) }
-            if text_lines(mut c, mut f, mut prog.texts[open.text])? {
-                open.newline = true
-            } else {
-                open.text = -1
-            }
-        }
-        loop {
-            while is(c, ' ') || is(c, '\t') || is(c, '\n') || is(c, ';') { c.at += 1 }
-            if c.at >= c.text.len { break }
-            if is(c, '#') {
-                while c.at < c.text.len && !is(c, '\n') { c.at += 1 }
-                continue
-            }
-            command(mut c, mut f, mut prog, mut open)?
-        }
+        parse_piece(pieces[n], n + 1, List[byte](), false, mut prog, mut open, mut f)?
         n += 1
     }
-    // A `\` at the script's very end is dropped; the line it ended keeps its newline.
+    finish(mut prog, mut open, mut f)?
+}
+
+/// Parse one piece into prog: an -e text numbered `expression`, or the text of
+/// the -f file `file` (its errors placed by line). `extended`: -E was given
+/// before it.
+pub fn parse_piece(
+    text: List[byte],
+    expression: int,
+    file: List[byte],
+    extended: bool,
+    mut prog: Program,
+    mut open: Open,
+    mut f: Failure,
+) -> () ! {invalid} {
+    var c = Cursor { text: copy text, at: 0, expression: expression, file: copy file, extended: extended }
+    // POSIX: the script's first two characters `#n` suppress the default output.
+    if !open.started && c.text.len >= 2 && c.text[0] == ch('#') && c.text[1] == ch('n') {
+        prog.quiet = true
+    }
+    open.started = true
+    if open.text >= 0 {
+        if open.newline { (mut prog.texts[open.text]).push(ch('\n')) }
+        if text_lines(mut c, mut f, mut prog.texts[open.text])? {
+            open.newline = true
+        } else {
+            open.text = -1
+        }
+    }
+    loop {
+        while is(c, ' ') || is(c, '\t') || is(c, '\n') || is(c, ';') { c.at += 1 }
+        if c.at >= c.text.len { break }
+        if is(c, '#') {
+            while c.at < c.text.len && !is(c, '\n') { c.at += 1 }
+            continue
+        }
+        command(mut c, mut f, mut prog, mut open)?
+    }
+}
+
+/// The script's end: a text a `\` carried past the last piece keeps the
+/// newline of the line it ended (the `\` is dropped); an open `{` is an error,
+/// placed at char 0 of its -e piece, or at its line of a -f file.
+pub fn finish(mut prog: Program, mut open: Open, mut f: Failure) -> () ! {invalid} {
     if open.text >= 0 && open.newline { (mut prog.texts[open.text]).push(ch('\n')) }
+    open.text = -1
     if open.blocks.len > 0 {
+        let last = open.blocks.len - 1
         f.text = own("unmatched '{{'")
-        f.expression = open.pieces[open.pieces.len - 1]
+        f.expression = open.pieces[last]
         f.at = 0
         f.positioned = true
+        f.file = copy open.files[last]
+        f.line = open.lines[last]
         return invalid
     }
 }
