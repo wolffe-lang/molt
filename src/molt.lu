@@ -19,11 +19,98 @@ fn error_bytes(name: str, middle: str, text: List[byte]) {
     fs_write_chunk(2, line) else |_| {}
 }
 
+// The bytes of a -f script file (`-` is standard input); `reason` says why
+// when it cannot be opened or read.
+fn script_file(name: List[byte], mut reason: str) -> List[byte] ! {failed} {
+    var fd = 0
+    if !(name.len == 1 && name[0] == 45 as byte) {
+        fd = fs_open(str_from_utf8(name) else "?") else |_| {
+            reason = os_error_text(os_error())
+            return failed
+        }
+    }
+    var out = List[byte]()
+    var done = false
+    while !done {
+        let chunk = fs_read_chunk(fd, 65536) else |e| match e {
+            eof => {
+                done = true
+                List[byte]()
+            },
+            io => {
+                reason = os_error_text(os_error())
+                if fd > 0 { fs_close(fd) else |_| {} }
+                return failed
+            },
+        }
+        for b in chunk { (mut out).push(b) }
+    }
+    if fd > 0 { fs_close(fd) else |_| {} }
+    out
+}
+
 fn main() -> int {
     let name = env_arg0()
     let argv = env_args_bytes()
     let args = if argv.len > 0 then argv[1..argv.len] else List[List[byte]]()
-    let o = cli.parse(args, env.has("POSIXLY_CORRECT"))
+    let posixly = env.has("POSIXLY_CORRECT")
+    let o = cli.parse(args, posixly)
+    // GNU sed reads each piece of the script as its option comes (a -f file is
+    // opened then): an error in a piece given before --help, --version or a
+    // bad option is the one reported, and -E reaches only later pieces.
+    var failure = script.failure_new()
+    var prog = script.program_new()
+    var open = script.open_new()
+    var parsed = true
+    var unreadable = -1
+    var reason = ""
+    var expression = 0
+    var k = 0
+    while k < o.action_at && parsed && unreadable < 0 {
+        if o.from_file[k] {
+            let text = script_file(o.expressions[k], mut reason) else |_| {
+                unreadable = k
+                List[byte]()
+            }
+            if unreadable < 0 {
+                script.parse_piece(
+                    text,
+                    0,
+                    o.expressions[k],
+                    o.piece_extended[k],
+                    mut prog,
+                    mut open,
+                    mut failure,
+                ) else |_| { parsed = false }
+            }
+        } else {
+            expression += 1
+            script.parse_piece(
+                o.expressions[k],
+                expression,
+                List[byte](),
+                o.piece_extended[k],
+                mut prog,
+                mut open,
+                mut failure,
+            ) else |_| { parsed = false }
+        }
+        k += 1
+    }
+    // GNU sed compiles regexes and opens w files as it reads the script: an
+    // error there before a later one is the one reported.
+    var st = run.run_new(take prog, o.quiet, posixly, name, o.null_data, o.unbuffered)
+    if st.status != 0 { return st.status }
+    if unreadable >= 0 {
+        var text = copy o.expressions[unreadable]
+        for b in ": {reason}".bytes() { (mut text).push(b) }
+        error_bytes(name, "couldn't open file ", text)
+        return 4
+    }
+    if !parsed {
+        error_bytes(name, "", script.failure_text(failure))
+        return 1
+    }
     if o.action == "version" {
         for line in cli.version_lines() { print(line) }
         return 0
@@ -37,16 +124,8 @@ fn main() -> int {
         for line in cli.usage_lines(name) { eprint(line) }
         return 1
     }
-    var failure = script.Failure { text: List[byte](), expression: 0, at: 0, positioned: false }
-    var prog = script.program_new()
-    var parsed = true
-    script.parse_into(o.expressions, mut prog, mut failure) else |_| { parsed = false }
-    // GNU sed compiles regexes and opens w files as it reads the script: an
-    // error there before a parse error is the one reported.
-    var st = run.run_new(take prog, o.extended, o.quiet, env.has("POSIXLY_CORRECT"), name)
-    if st.status != 0 { return st.status }
-    if !parsed {
-        error_bytes(name, "-e expression #{failure.expression}, char {failure.at}: ", failure.text)
+    script.finish(mut st.prog, mut open, mut failure) else |_| {
+        error_bytes(name, "", script.failure_text(failure))
         return 1
     }
     let missing = script.resolve(mut st.prog)
@@ -60,6 +139,8 @@ fn main() -> int {
         inplace.edit(mut st, o.files, o.suffix)
     } else {
         var r = run.reader_new(o.files, name)
+        r.sep = st.sep
+        r.unbuffered = st.unbuffered
         run.stream(mut st, mut r, o.separate)
     }
     run.finish(mut st)
