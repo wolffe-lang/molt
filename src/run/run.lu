@@ -438,12 +438,16 @@ fn write_out(mut st: Run, index: int, ps: List[byte], newline: bool) -> () ! {fa
 // How a cycle ends.
 // The script's end: print the pattern space unless -n, then the next cycle.
 const NEXT: int = 0
+
 // `d`, or `D` with no newline: no print, then the next cycle.
 const DELETE: int = 1
+
 // `D` with a newline: no print, and the next cycle starts without reading.
 const RESTART: int = 2
+
 // `q`, or `n` and `N` at the end of input: print unless -n, then stop.
 const STOP: int = 3
+
 // `n` and `N` at the end of input under POSIXLY_CORRECT: stop, printing nothing.
 const STOP_QUIET: int = 4
 
@@ -487,7 +491,9 @@ fn first_newline(ps: List[byte]) -> int {
 }
 
 // Run the commands on ps once; how the cycle ends.
-fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[byte]) -> int ! {fatal} {
+fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[byte]) -> int ! {
+    fatal,
+} {
     var i = 0
     while i < st.prog.commands.len {
         if selected(mut st, i, ps, st.line, st.last)? {
@@ -577,7 +583,13 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
 
 /// Set a run up: compile every regex (GNU's message and position on an error)
 /// and open every w file. The status is nonzero when it could not be set up.
-pub fn run_new(take prog: script.Program, extended: bool, quiet: bool, posix: bool, program: str) -> Run {
+pub fn run_new(
+    take prog: script.Program,
+    extended: bool,
+    quiet: bool,
+    posix: bool,
+    program: str,
+) -> Run {
     let all_quiet = quiet || prog.quiet
     var st = Run {
         prog: prog,

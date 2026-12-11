@@ -595,11 +595,11 @@ fn command(mut c: Cursor, mut f: Failure, mut prog: Program) -> () ! {invalid} {
         }
         return invalid
     }
-    var cmd = Command { a1: a1, a2: a2, negate: negate, name: name, subst: -1, code: 0, map: -1 }
     if name == ch('q') && a2.kind != NONE {
         fail(mut f, c, c.at, "command only uses one address")
         return invalid
     }
+    var cmd = Command { a1: a1, a2: a2, negate: negate, name: name, subst: -1, code: 0, map: -1 }
     if name == ch('p') || name == ch('d') || plain_command(name) {
         end_of_command(mut c, mut f)?
     } else if name == ch('q') {
