@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """tools/pax-posture and its half inside the container, tools/pax-posture-inner. The outer script
-is run against a stand-in engine that records what it was asked to run. The inner script is run
-for real in a sandbox, its container paths given by POSTURE_* variables: with no network beside
-lo, its locale data removed, a copy of the checkout made with no .oracle/, and the real
+is run against a stand-in engine that records what it was asked to run: only the files the replay
+needs are mounted, never the checkout whole, so .oracle/ is not in the container. The inner script
+is run for real in a sandbox, its container paths given by POSTURE_* variables: with no network
+beside lo, its locale data and its own sed removed, a copy made with no .oracle/, and the real
 tools/oracle.py replaying a reference written here, with an sh script standing in for molt. Own
 code."""
 import importlib.util
@@ -45,7 +46,7 @@ class Outer(unittest.TestCase):
         (self.bin / 'podman').chmod(0o755)
 
     def give(self, *names):
-        for name in names:
+        for name in ('tests/divergences.json', 'molt-oracle.toml') + names:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'x')
@@ -95,11 +96,23 @@ class Outer(unittest.TestCase):
         run = self.asked('run')
         self.assertIn('--network=none', run)
         self.assertEqual(run[run.index('--user') + 1], '0:0')
-        self.assertIn('%s:/checkout:Z' % self.root, run)
+        mounts = [run[i + 1] for i, a in enumerate(run) if a == '-v']
+        self.assertEqual(sorted(mounts), sorted([
+            '%s/tools:/checkout/tools:ro,Z' % self.root, '%s/tests:/checkout/tests:ro,Z' % self.root,
+            '%s/molt-oracle.toml:/checkout/molt-oracle.toml:ro,Z' % self.root,
+            '%s/target/mkmolt/molt:/checkout/target/mkmolt/molt:ro,Z' % self.root,
+            '%s/target/pax-reference.json.gz:/checkout/target/pax-reference.json.gz:ro,Z' % self.root,
+            '%s/target/pax-posture:/checkout/target/pax-posture:Z' % self.root]))
+        self.assertTrue((self.root / 'target' / 'pax-posture').is_dir(), 'the output directory, made by the caller')
         self.assertIn('BIN=target/mkmolt/molt', run)
         self.assertIn('REF=target/pax-reference.json.gz', run)
         self.assertEqual(run[-3:], ['localhost/molt-oracle', 'bash', '/checkout/tools/pax-posture-inner'])
         self.assertFalse(any('.oracle' in a for a in run), 'nothing of .oracle/ is handed in')
+
+    def test_an_earlier_output_is_cleared_first(self):
+        self.give('target/mkmolt/molt', 'target/pax-reference.json.gz', 'target/pax-posture/diffs/old.json')
+        self.assertEqual(self.posture()[0], 0)
+        self.assertEqual(list((self.root / 'target' / 'pax-posture').iterdir()), [])
 
     def test_the_replays_exit_is_the_postures(self):
         self.give('target/mkmolt/molt', 'target/pax-reference.json.gz')
@@ -121,8 +134,8 @@ class Inner(unittest.TestCase):
         (self.checkout / 'tests' / 'cases' / 'a.jsonl').write_text(''.join(json.dumps(c) + '\n' for c in CASES))
         (self.checkout / 'tests' / 'divergences.json').write_text('{}\n')
         (self.checkout / 'molt-oracle.toml').write_text(PIN)
-        (self.checkout / '.oracle').mkdir()
-        (self.checkout / '.oracle' / 'sed').write_text('GNU sed: never copied, never run\n')
+        (self.checkout / 'target' / 'pax-posture').mkdir(parents=True)
+        self.sed = base / 'container' / 'usr-bin-sed'
         self.molt(MOLT)
         captured = {}
         for c in CASES:
@@ -136,6 +149,7 @@ class Inner(unittest.TestCase):
         (self.locale / 'locale-archive').write_text('data')
         self.net.mkdir()
         (self.net / 'lo').write_text('')
+        self.sed.write_text('the image\'s own GNU sed')
 
     def molt(self, text):
         path = self.checkout / 'target' / 'mkmolt' / 'molt'
@@ -147,7 +161,7 @@ class Inner(unittest.TestCase):
         user = user or '%d:%d' % (os.getuid(), os.getgid())
         env = dict(os.environ, BIN='target/mkmolt/molt', REF='target/pax-reference.json.gz',
                    POSTURE_LOCALE=str(self.locale), POSTURE_WORK=str(self.work), POSTURE_CHECKOUT=str(self.checkout),
-                   POSTURE_NET=str(self.net), POSTURE_USER=user, POSTURE_DROP='env')
+                   POSTURE_NET=str(self.net), POSTURE_USER=user, POSTURE_DROP='env', POSTURE_SED=str(self.sed))
         r = subprocess.run(['bash', str(self.checkout / 'tools' / 'pax-posture-inner')], capture_output=True, text=True,
                            env=env)
         return r.returncode, r.stdout + r.stderr
@@ -159,6 +173,8 @@ class Inner(unittest.TestCase):
         self.assertIn('REPLAY', said)
         self.assertIn('2 cases: 2 agree, 0 reviewed, 0 differ', said)
         self.assertFalse(self.locale.exists(), 'the locale data is gone')
+        self.assertFalse(self.sed.exists(), "the image's own sed is gone")
+        self.assertIn('no sed (', said)
         self.assertFalse((self.work / '.oracle').exists(), 'no .oracle/ in the copy')
         summary = json.loads((self.checkout / 'target' / 'pax-posture' / 'summary.json').read_text())
         self.assertEqual((summary['agree'], summary['differ']), (2, 0))
@@ -176,6 +192,14 @@ class Inner(unittest.TestCase):
         self.assertIn('an interface beside lo', said)
         self.assertTrue(self.locale.exists(), 'nothing done')
         self.assertFalse(self.work.exists())
+
+    def test_a_gnu_sed_in_the_checkout_is_refused(self):
+        (self.checkout / '.oracle').mkdir()
+        (self.checkout / '.oracle' / 'sed').write_text('GNU sed')
+        code, said = self.inner()
+        self.assertEqual(code, 2, said)
+        self.assertIn('.oracle', said)
+        self.assertFalse(self.work.exists(), 'nothing copied')
 
     def test_the_replay_never_runs_as_root(self):
         code, said = self.inner(user='0:0')
