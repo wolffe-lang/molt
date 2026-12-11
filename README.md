@@ -267,14 +267,15 @@ image:
 | join-and-split | `$!N;P;D` | 2.13 s | 0.30 s | 7.2 |
 | in-place | `-i s/needle/X/` | 2.82 s | 0.56 s | 5.0 |
 
-`s` asks the regex engine for a match span on every line, without first asking
-it whether the line can match. Asking first would let the engine's literal
-prefilter and DFA turn a line away at once, as they do for an address like
-`/needle/`. That costs most on lines where nothing matches: the alternation
-row matches no line, and half the substitute row's lines hold no `needle`.
-The per-turn regions cost no speed. The same build with the turn's region
-removed ran every row 7% to 64% longer, paying for its growing memory. One
-1 MiB line under `s/x/y/g` takes molt 0.063 s and GNU sed 0.057 s.
+In the code, `s` asks the regex engine for a match span on every line. An
+address first asks whether the line can match at all, which the engine
+answers with its literal prefilter and DFA. One row suggests what that costs:
+the address row (select, 2.0) against the substitution rows (4.4 to 16.7),
+most of all where no line matches (alternation). The figures do not measure
+that cause apart from the rest; issue #17 holds it. The per-turn regions cost
+no speed: the same build with the turn's region removed ran every row longer,
+by 7% to 64%. One 1 MiB line under `s/x/y/g` takes molt 0.063 s and GNU sed
+0.057 s.
 
 ## Building and testing
 
