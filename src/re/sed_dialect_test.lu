@@ -19,6 +19,10 @@ fn test_sed_dialect_repeat_after_an_anchor() {
     for p in ["*a", "a|*", "(+a)", "^*", "a^*", "$*", "a$+", "x$?y", "a${{1}}", "a|$*", "($*)"] {
         assert(dialect_error(p, true) == "Invalid preceding regular expression", p)
     }
+    for p in ["\\b*", "a\\b+", "\\B*", "\\<*", "\\>?", "\\`*", "\\'{{2}}", "\\b\\b*"] {
+        assert(dialect_error(p, true) == "Invalid preceding regular expression", p)
+    }
+    assert(dialect_error("\\w*", true) == "" && dialect_error("\\b*", false) == "", "\\w, and BRE")
     assert(dialect_error("a^*", false) == "" && dialect_error("a$", true) == "", "BRE, and $ last")
 }
 

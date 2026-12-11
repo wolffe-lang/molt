@@ -4,7 +4,8 @@
 // (POSIX XBD 9 and GNU sed's manual for the syntax; no GNU source read).
 //
 // sed's ERE refuses a repetition operator with nothing before it: at the start
-// of the pattern, after `(`, after `|`, and after `^` or `$` anywhere. An ERE `{`
+// of the pattern, after `(`, after `|`, and after an anchor anywhere (`^`, `$`,
+// `\b`, `\B`, `\<`, `\>`, `\``, `\'`). An ERE `{`
 // must start an interval (digits, at most one comma, then `}`, the low count no
 // more than the high, each at most 32767): with no `}` after it at all it is
 // "Unmatched \{", else "Invalid content of \{\}". An ERE `)` with no `(` is
@@ -40,6 +41,15 @@ fn sed_bracket_end(pat: List[byte], at: int) -> int {
         i += 1
     }
     pat.len
+}
+
+// Whether `\` then this byte is one of GNU's anchors: `\b`, `\B`, `\<`, `\>`,
+// `` \` `` or `\'`.
+fn sed_anchor(n: byte) -> bool {
+    for x in "bB<>`'".bytes() {
+        if x == n { return true }
+    }
+    false
 }
 
 // The error of the ERE interval whose `{` is at `at`, or "".
@@ -97,7 +107,8 @@ pub fn sed_dialect_error(pat: List[byte], extended: bool) -> str {
                 return "Invalid back reference"
             }
             if !extended { op = n }
-            start = false
+            // GNU's anchors: an ERE repeat right after one has nothing to repeat.
+            start = extended && sed_anchor(n)
             i += 1
         } else if extended {
             op = b
