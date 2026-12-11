@@ -48,21 +48,54 @@ fn reason() -> str {
     os_error_text(os_error())
 }
 
+/// The backup name for the operand `name` under `suffix`, as bytes, for a
+/// refusal that must name it: the suffix appended, or each `*` the operand.
+fn backup_bytes(name: List[byte], suffix: List[byte]) -> List[byte] {
+    var out = List[byte]()
+    var star = false
+    for b in suffix { if b == 42 as byte { star = true } }
+    if !star {
+        for b in name { (mut out).push(b) }
+    }
+    for b in suffix {
+        if b == 42 as byte {
+            for c in name { (mut out).push(c) }
+        } else {
+            (mut out).push(b)
+        }
+    }
+    out
+}
+
 fn give_up(mut st: run.Run, temp: str) {
     fs_remove(temp) else |_| {}
     st.status = 4
 }
 
-/// Edit each named file in place; `suffix` empty means no backup.
+/// Edit each named file in place; `suffix` empty means no backup. A name, or
+/// a backup name, that is not UTF-8 is refused by name (run.file_name).
 pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
     if names.len == 0 {
         eprint("{st.program}: no input files")
         st.status = 4
         return
     }
-    let suffix_text = str_from_utf8(suffix) else ""
+    var suffix_ok = true
+    let suffix_text = run.file_name(suffix) else |_| {
+        suffix_ok = false
+        ""
+    }
     for name in names {
-        let path = str_from_utf8(name) else "?"
+        var refused = false
+        let path = run.file_name(name) else |_| {
+            run.eprint_name(st.program, "can't read ", name, run.not_utf8_reason())
+            refused = true
+            ""
+        }
+        if refused {
+            if st.status < 2 { st.status = 2 }
+            continue
+        }
         let info = fs_stat(path) else |_| {
             eprint("{st.program}: can't read {path}: {reason()}")
             if st.status < 2 { st.status = 2 }
@@ -79,6 +112,17 @@ pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
             continue
         }
         fs_close(probe) else |_| {}
+        if !suffix_ok {
+            // The backup cannot be made, so nothing is made: the file stays whole.
+            run.eprint_name(
+                st.program,
+                "cannot rename {path} to ",
+                backup_bytes(name, suffix),
+                run.not_utf8_reason(),
+            )
+            st.status = 4
+            return
+        }
         var temp = ""
         var fd = -1
         while fd < 0 {
