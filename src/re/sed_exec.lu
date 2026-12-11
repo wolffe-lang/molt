@@ -224,6 +224,27 @@ pub fn sed_search(
     from: int,
 ) -> Span ! SearchErrors {
     let choice = sed_choice(r, mut w, bytes, lo, hi)
+    sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)?
+}
+
+/// Which compile searches the window lo..hi, for sed_search_chosen: reading it
+/// means looking at every byte of the window, so a caller that searches one
+/// window many times (`s///g` over a long line) reads it once.
+pub fn sed_choose(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) -> int {
+    sed_choice(r, mut w, bytes, lo, hi)
+}
+
+/// sed_search with the window's compile already chosen by sed_choose over the
+/// same window.
+pub fn sed_search_chosen(
+    r: SedRegex,
+    mut w: SedWork,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    from: int,
+    choice: int,
+) -> Span ! SearchErrors {
     if choice == 1 {
         return find_span(
             r.by_newline,
