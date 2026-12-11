@@ -15,4 +15,17 @@ fn main() {
         run.submatch_path_message("sed") ==
             "sed: no choice of submatches fits this match (a backreference under a repeat); this is not supported yet",
     )
+    // A file name that is not UTF-8 is refused, never turned into another name such as `?`.
+    var bad = List[byte]()
+    (mut bad).push(102 as byte)
+    (mut bad).push(255 as byte)
+    let refused = run.file_name(bad) else |e| match e {
+        not_utf8 => { "REFUSED" },
+    }
+    assert(refused == "REFUSED")
+    var question = List[byte]()
+    (mut question).push(63 as byte)
+    assert((run.file_name(question) else |_| { "" }) == "?")
+    assert((run.file_name("dir/f.txt".bytes()) else |_| { "" }) == "dir/f.txt")
+    assert(run.not_utf8_reason() == "a name that is not UTF-8 is not supported yet")
 }
