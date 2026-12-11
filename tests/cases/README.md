@@ -29,3 +29,10 @@ corpus, `tests/corpus/m1-captures.jsonl`, which is not a case file here: it is
 kept out of the gate until molt's submatch model is complete, and compared with
 `tools/oracle --field --cases tests/corpus`. CI and the local gate check that
 both files are current and at their floors.
+
+Rows for the M1 commands (`notes/commands.md`), by family, committed before the
+code that makes them agree: `multiline` (N, n, D, P, G, H, x), `addressing`
+(0,/re/, first~step, addr,+N, addr,~N, !), `text` (a, i, c), `translate` (y),
+`quit` (q, =), `block` ({ }), `branch` (b, t, labels), `script-file` (-f),
+`null-data` (-z), `option` (-u and the refused options), `dialect` (the rest of
+sed's regex syntax), `stress` (a long line) and `insert-command`.
