@@ -68,7 +68,7 @@ fn text(all: List[str]) -> List[byte] {
 // The blocks, labels and branches (`{`, `}`, `:`, `b`, `t`).
 fn control() {
     var f = failure()
-    let block = script.parse([piece("1{p};p")], mut f) else {
+    let block = script.parse([piece("1{{p}};p")], mut f) else {
         assert(false)
         return
     }
@@ -85,7 +85,7 @@ fn control() {
         return
     }
     assert(script.resolve(mut missing) == 1)
-    let labels = script.parse([piece("1{: a#c\nb a}")], mut f) else {
+    let labels = script.parse([piece("1{{: a#c\nb a}}")], mut f) else {
         assert(false)
         return
     }
@@ -95,7 +95,7 @@ fn control() {
 fn main() {
     control()
     assert(same(text(["1a foo"]), "foo\n"))
-    assert(same(text(["1a    foo;p}"]), "foo;p}\n"))
+    assert(same(text(["1a    foo;p}}"]), "foo;p}}\n"))
     assert(same(text(["1a\\  foo"]), "  foo\n"))
     assert(same(text(["1a \\  foo"]), "  foo\n"))
     assert(same(text(["1a\\\n  foo\\\nbar"]), "  foo\nbar\n"))
@@ -109,7 +109,7 @@ fn main() {
     assert(same(text(["1a\\", ""]), "\n"))
     assert(same(text(["1i\\", "foo\\", "bar"]), "foo\nbar\n"))
     assert(same(text(["1a foo\\", "p"]), "foo\np\n"))
-    assert(same(text(["1{c X", "}"]), "X\n"))
+    assert(same(text(["1{{c X", "}}"]), "X\n"))
     var f = failure()
     let prog = script.parse([piece("1,/b/I!p;$d\n# comment\ns,a\\,b,[&]\\n,2gw out")], mut f) else {
         assert(false)
@@ -175,24 +175,24 @@ fn main() {
     assert(error(["1a", "p"]) == "1:2: expected \\ after 'a', 'c' or 'i'")
     assert(error(["1a\nfoo"]) == "1:4: unknown command: 'f'")
     assert(error(["1a f\\x41"]) == "1:6: the escape \\x in a text is not implemented in molt yet")
-    assert(error(["{p"]) == "1:0: unmatched '{{'")
-    assert(error(["p", "1{p"]) == "2:0: unmatched '{{'")
-    assert(error(["1{", "2{"]) == "2:0: unmatched '{{'")
-    assert(error(["1{", "2{", "}"]) == "1:0: unmatched '{{'")
-    assert(error(["1{a foo}"]) == "1:0: unmatched '{{'")
-    assert(error(["1{p;2}"]) == "1:6: '}}' doesn't want any addresses")
-    assert(error(["1}"]) == "1:2: unexpected '}}'")
-    assert(error(["1{p}p"]) == "1:5: extra characters after command")
-    assert(error(["1{p}}"]) == "1:5: unexpected '}}'")
-    assert(error(["bx}"]) == "1:3: unexpected '}}'")
-    assert(error([":x}"]) == "1:3: unexpected '}}'")
+    assert(error(["{{p"]) == "1:0: unmatched '{{'")
+    assert(error(["p", "1{{p"]) == "2:0: unmatched '{{'")
+    assert(error(["1{{", "2{{"]) == "2:0: unmatched '{{'")
+    assert(error(["1{{", "2{{", "}}"]) == "1:0: unmatched '{{'")
+    assert(error(["1{{a foo}}"]) == "1:0: unmatched '{{'")
+    assert(error(["1{{p;2}}"]) == "1:6: '}}' doesn't want any addresses")
+    assert(error(["1}}"]) == "1:2: unexpected '}}'")
+    assert(error(["1{{p}}p"]) == "1:5: extra characters after command")
+    assert(error(["1{{p}}}}"]) == "1:5: unexpected '}}'")
+    assert(error(["bx}}"]) == "1:3: unexpected '}}'")
+    assert(error([":x}}"]) == "1:3: unexpected '}}'")
     assert(error(["1:a"]) == "1:2: : doesn't want any addresses")
     assert(error(["1!:a"]) == "1:3: : doesn't want any addresses")
     assert(error([":"]) == "1:1: \":\" lacks a label")
     assert(error([": "]) == "1:2: \":\" lacks a label")
     assert(error([":;p"]) == "1:1: \":\" lacks a label")
     assert(error([":#a"]) == "1:1: \":\" lacks a label")
-    assert(error(["1{", "p", "}", "{;p}", "1!{p}", "1{p;!}", "!:a", "b # c\np", "1{}"]) == "ok")
+    assert(error(["1{{", "p", "}}", "{{;p}}", "1!{{p}}", "1{{p;!}}", "!:a", "b # c\np", "1{{}}"]) == "ok")
     assert(file_error("p\ns/a\n") == "file s line 2: unterminated 's' command")
     assert(file_error("\n\n1{\n") == "file s line 3: unmatched '{{'")
     assert(file_error("1{\n2{\n}\n") == "file s line 1: unmatched '{{'")
