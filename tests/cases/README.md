@@ -22,6 +22,10 @@ section field:
   errors.
 - `inplace.jsonl`: `-i` with `s`, `p` and `d`, with the directory left behind
   compared (types, modes, bytes, link counts and inode identity).
+- `byte-name.jsonl`: names that are not UTF-8 (an input file, an `-i` file
+  and suffix, a `-f` file and a `w` file), each beside a file named `?` that
+  must be left alone. macOS cannot make such names, so there the cases that
+  need one are refused before either program runs.
 
 `m1-generated.jsonl` is written by `tools/m1-cases` (the product is in its
 header and in `notes/first-light.md`). The same tool writes the seeded capture

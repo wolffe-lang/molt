@@ -1,0 +1,5 @@
+{"name": "byte-name-input-operand", "argv": ["p", "\udcff"], "stdin": {"text": ""}, "files": {"\udcff": {"text": "a\n"}, "?": {"text": "decoy\n"}}, "tree": true, "section": "byte-name"}
+{"name": "byte-name-inplace-operand", "argv": ["-i", "s/a/b/", "\udcff"], "stdin": {"text": ""}, "files": {"\udcff": {"text": "a\n"}, "?": {"text": "a\n"}}, "tree": true, "section": "byte-name"}
+{"name": "byte-name-inplace-suffix", "argv": ["-i\udcff", "s/a/b/", "f"], "stdin": {"text": ""}, "files": {"f": {"text": "a\n"}}, "tree": true, "section": "byte-name"}
+{"name": "byte-name-script-file", "argv": ["-f", "\udcff"], "stdin": {"text": "a\n"}, "files": {"\udcff": {"text": "p\n"}, "?": {"text": "d\n"}}, "tree": true, "section": "byte-name"}
+{"name": "byte-name-w-file", "argv": ["s/a/b/w \udcff"], "stdin": {"text": "a\n"}, "files": {"?": {"text": "keep\n"}}, "tree": true, "section": "byte-name"}
