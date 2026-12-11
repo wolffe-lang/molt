@@ -7,6 +7,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import tempfile
 import unittest
@@ -102,6 +103,93 @@ class Run(unittest.TestCase):
         out = self.run_case({'argv': ['-c', 'echo "sed: couldn\'t open temporary file ./sedAb12Z9: Permission denied" >&2']})
         self.assertEqual(out[1], "sed: couldn't open temporary file ./sedXXXXXX: Permission denied\n")
 
+    def test_a_failed_rename_masks_the_temporary_name(self):
+        out = self.run_case({'argv': ['-c', 'echo "sed: cannot rename ./sedAb12Z9 to f: Operation not permitted" >&2; '
+                                            'echo "sed: cannot rename d/sedAb12Z9: Operation not permitted" >&2']})
+        self.assertEqual(out[1], 'sed: cannot rename ./sedXXXXXX to f: Operation not permitted\n'
+                                 'sed: cannot rename d/sedXXXXXX: Operation not permitted\n')
+
+    def test_a_plain_tree_names_no_owner(self):
+        out = self.run_case({'argv': ['-c', ':'], 'tree': True, 'files': {'f': {'text': 'a\n'}}})
+        self.assertEqual(len(self.entries(out)['f']), 6)
+
+
+class RootLeg(unittest.TestCase):
+    """The root leg's case fields. What a non-root user may do here (give a file its own owner) runs
+    anywhere; what needs root runs only as root, as the root leg itself does."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.count = 0
+
+    def run_case(self, case):
+        self.count += 1
+        return oracle.run(SH, case, pathlib.Path(self.tmp.name) / str(self.count), owners=True)
+
+    def entries(self, outcome):
+        return {entry[0]: entry for entry in outcome[3]}
+
+    def refusal(self, call, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                call(*args)
+            except SystemExit as e:
+                return e.code, out.getvalue()
+        return None, out.getvalue()
+
+    def test_the_tree_names_each_entrys_owner(self):
+        me = [os.getuid(), os.getgid()]
+        out = self.run_case({'argv': ['-c', ':'], 'tree': True,
+                             'files': {'f': {'text': 'a\n', 'owner': me, 'mode': 0o640}}, 'dir': {'owner': me, 'mode': 0o750}})
+        f = self.entries(out)['f']
+        self.assertEqual(f[-1], '%d:%d' % tuple(me))
+        self.assertEqual(f[1], '0o640')
+
+    def test_the_case_directory_takes_its_mode(self):
+        me = [os.getuid(), os.getgid()]
+        out = self.run_case({'argv': ['-c', 'stat -c %a . 2>/dev/null || stat -f %Lp .'], 'tree': True,
+                             'dir': {'owner': me, 'mode': 0o750}})
+        self.assertEqual(bytes.fromhex(out[0]), b'750\n')
+
+    def test_a_plain_case_may_not_ask_for_owners_or_a_user(self):
+        for case in ({'name': 'x', 'argv': [], 'run_as': [1000, 1000]},
+                     {'name': 'x', 'argv': [], 'dir': {'owner': [0, 0], 'mode': 0o755}},
+                     {'name': 'x', 'argv': [], 'files': {'f': {'text': '', 'owner': [0, 0]}}}):
+            code, out = self.refusal(oracle.check_leg, [case], False)
+            self.assertEqual(code, 2)
+            self.assertIn('oracle: REFUSED: x asks for an owner or a user: it belongs in tests/root', out)
+
+    def test_a_root_case_may_ask_for_them(self):
+        code, _ = self.refusal(oracle.check_leg, [{'name': 'x', 'argv': [], 'run_as': [1000, 1000]}], True)
+        self.assertIsNone(code)
+
+    @unittest.skipIf(os.geteuid() == 0, 'runs as a user')
+    def test_the_root_leg_refuses_a_user(self):
+        code, out = self.refusal(oracle.root_ready)
+        self.assertEqual(code, 2)
+        self.assertIn('oracle: REFUSED: the root leg runs as root (tools/in-container --root)', out)
+
+    @unittest.skipUnless(os.geteuid() == 0, 'needs root')
+    def test_run_as_runs_the_program_as_that_user_with_no_other_group(self):
+        out = self.run_case({'argv': ['-c', 'id -u; id -G'], 'run_as': [1000, 1000], 'dir': {'owner': [1000, 1000], 'mode': 0o755}})
+        self.assertEqual(bytes.fromhex(out[0]), b'1000\n1000\n')
+
+    @unittest.skipUnless(os.geteuid() == 0, 'needs root')
+    def test_an_owner_change_keeps_the_stated_mode(self):
+        # an owner change clears set-user-ID; the harness sets the mode after the owner
+        out = self.run_case({'argv': ['-c', ':'], 'tree': True,
+                             'files': {'f': {'text': 'a\n', 'owner': [1000, 2000], 'mode': 0o4755}}})
+        f = self.entries(out)['f']
+        self.assertEqual((f[1], f[-1]), ('0o4755', '1000:2000'))
+
+    @unittest.skipUnless(os.geteuid() == 0, 'needs root')
+    def test_a_symbolic_links_owner_is_its_own(self):
+        out = self.run_case({'argv': ['-c', ':'], 'tree': True,
+                             'files': {'t': {'text': 'a\n'}, 'l': {'kind': 'symlink', 'target': 't', 'owner': [1000, 1000]}}})
+        self.assertEqual(self.entries(out)['l'][-1], '1000:1000')
+        self.assertEqual(self.entries(out)['t'][-1], '0:0')
+
 
 class Cases(unittest.TestCase):
     def pick(self, field, directory):
@@ -178,14 +266,18 @@ class Reviews(unittest.TestCase):
 
 
 class Load(unittest.TestCase):
-    def load(self, files):
-        with tempfile.TemporaryDirectory() as tmp:
-            for name, lines in files.items():
-                (pathlib.Path(tmp) / name).write_text(''.join(json.dumps(c) + '\n' for c in lines))
+    def load(self, *directories):
+        with contextlib.ExitStack() as stack:
+            paths = []
+            for files in directories:
+                tmp = pathlib.Path(stack.enter_context(tempfile.TemporaryDirectory()))
+                for name, lines in files.items():
+                    (tmp / name).write_text(''.join(json.dumps(c) + '\n' for c in lines))
+                paths.append(tmp)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 try:
-                    return oracle.load_cases(pathlib.Path(tmp)), out.getvalue()
+                    return oracle.load_cases(*paths), out.getvalue()
                 except SystemExit as e:
                     return e.code, out.getvalue()
 
@@ -197,6 +289,11 @@ class Load(unittest.TestCase):
         code, out = self.load({'a.jsonl': [{'name': 'a-1', 'argv': []}], 'b.jsonl': [{'name': 'a-1', 'argv': []}]})
         self.assertEqual(code, 2)
         self.assertIn('oracle: REFUSED: two cases share the name a-1', out)
+
+    def test_a_name_in_both_directories_is_refused(self):
+        code, out = self.load({'a.jsonl': [{'name': 'owner-a', 'argv': []}]}, {'b.jsonl': [{'name': 'owner-a', 'argv': []}]})
+        self.assertEqual(code, 2)
+        self.assertIn('oracle: REFUSED: two cases share the name owner-a', out)
 
     def test_names_that_differ_only_in_case_are_refused(self):
         # each case's scratch directory and diff file is named by the case; macOS folds case
@@ -225,6 +322,19 @@ class Evidence(unittest.TestCase):
         self.assertIn('target/oracle/summary.json', paths)
         self.assertIn('target/oracle/diffs', paths)
 
+    def test_the_upload_names_the_root_legs_summary_and_diffs(self):
+        paths = self.upload_paths()
+        self.assertIn('target/oracle-root/summary.json', paths)
+        self.assertIn('target/oracle-root/diffs', paths)
+
+    def test_the_root_leg_runs_after_both_oracle_legs_as_root(self):
+        text = (ROOT / '.github/workflows/ci.yml').read_text()
+        linux = text.split('\n  linux:\n', 1)[1].split('\n  macos:\n', 1)[0]
+        release = linux.index('tools/oracle --bin target/release/molt')
+        root = linux.index('tools/in-container --root')
+        self.assertLess(release, root)
+        self.assertIn('tools/oracle --root', linux[root:].splitlines()[0])
+
     def test_the_upload_leaves_out_the_cases_scratch_trees(self):
         work = 'target/oracle/work'
         for path in self.upload_paths():
@@ -235,6 +345,7 @@ class Evidence(unittest.TestCase):
 
 if __name__ == '__main__':
     suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(Run),
+                                unittest.defaultTestLoader.loadTestsFromTestCase(RootLeg),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Load),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Cases),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Verdict),
