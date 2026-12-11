@@ -84,6 +84,20 @@ class Run(unittest.TestCase):
         with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
             self.run_case({'argv': ['-c', ':'], 'stdin': {'text': 'a' * 16385}, 'stdin_rest': True})
 
+    def test_a_case_whose_files_cannot_be_made_is_refused_not_run(self):
+        # macOS refuses a file name that is not UTF-8; a file under a regular file fails on every host
+        marker = pathlib.Path(self.tmp.name) / 'ran'
+        with self.assertRaises(oracle.SetupRefused) as refused:
+            self.run_case({'argv': ['-c', 'touch "%s"' % marker],
+                           'files': {'f': {'text': 'a\n'}, 'f/g': {'text': 'b\n'}}})
+        self.assertIn('f/g', str(refused.exception))
+        self.assertFalse(marker.exists(), 'the program never runs')
+
+    def test_a_non_utf8_name_reaches_the_program_as_its_bytes(self):
+        # a JSON surrogate escape stands for the byte
+        out = self.run_case({'argv': ['-c', 'printf "%s" "$1" | od -An -tx1 | tr -d " \\n"', 'x', '\udcff']})
+        self.assertEqual(bytes.fromhex(out[0]), b'ff')
+
     def test_temporary_names_are_masked_in_messages_only(self):
         out = self.run_case({'argv': ['-c', 'echo "sed: couldn\'t open temporary file ./sedAb12Z9: Permission denied" >&2']})
         self.assertEqual(out[1], "sed: couldn't open temporary file ./sedXXXXXX: Permission denied\n")
