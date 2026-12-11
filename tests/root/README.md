@@ -10,6 +10,7 @@ entry's owner and group.
 
 - `owner.jsonl`: `-i` as root and as an ordinary user (uid 1000): an owner
   and group kept or lost, with and without a backup suffix; set-user-ID and
-  set-group-ID, with and without group execute; a sticky file and a sticky
-  directory; a directory or file the user cannot write, and a file the user
+  set-group-ID, with and without group execute, and with no output written
+  (where only the order of the owner and the mode decides what is kept); a
+  sticky file and a sticky directory; a directory or file the user cannot write, and a file the user
   cannot read.
