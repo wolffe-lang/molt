@@ -3,15 +3,18 @@
 not gated. Own code (the shape of wolffe-lang/scent's tools/speed).
 
     tools/speed --output FILE [--bin target/release/molt] [--gnu .oracle/sed]
-                [--before-bin PATH] [--cpus 4] [--size-mib 256] [--rounds 5]
+                [--before-bin PATH] [--cpus 4] [--size-mib 256] [--rounds 5] [--warmups 2]
 
 Refuses unless this process is pinned to exactly --cpus CPUs (taskset), so a timed row is
 never read off a whole busy host. The input is lines of 64 bytes, every other one holding
-`needle` (--size-mib MiB). Each row runs every program once as a warm-up, then --rounds
-times, the programs interleaved and their order turned around each round; every run's
-standard output (or, under -i, the edited file) must have the same sha256 and size for
-all programs, and its status 0. A row records each program's seconds and median, and the
-ratio of molt's median to GNU sed's (and to --before-bin's, a molt to compare against).
+`needle` (--size-mib MiB). Each row runs every program --warmups times, then --rounds
+times, interleaved in one order each round: molt, GNU sed, the --before-bin molt (when
+given), then GNU sed again as a control; every run's time is printed. Every run's standard
+output (or, under -i, the edited file) must have the same sha256 and size for all programs,
+and its status 0. A row records each program's seconds and median, the ratio of molt's
+median to GNU sed's (and to the before molt's), and the control: GNU sed again over GNU
+sed. A control more than 3% from 1 voids the row (the host moved under it): recorded as
+void, never as a verdict.
 """
 import argparse, hashlib, json, os, pathlib, shutil, statistics, subprocess, sys, tempfile, time
 
@@ -73,6 +76,14 @@ def run_once(binary, argv, data, inplace, work):
     return time.perf_counter() - start, (status, h.hexdigest(), size)
 
 
+CONTROL_BAND = 0.03
+
+
+def round_order(programs):
+    """The order the programs run in, the same every round: molt, GNU sed, before, GNU sed again."""
+    return list(programs)
+
+
 def row_summary(name, argv, times, answers):
     """A row's record from each program's seconds; refuses a row whose programs disagreed or failed."""
     if len(answers) != 1:
@@ -86,6 +97,9 @@ def row_summary(name, argv, times, answers):
            'ratio_gnu': medians['molt'] / medians['gnu']}
     if 'before' in medians:
         row['ratio_before'] = medians['molt'] / medians['before']
+    if 'gnu-again' in medians:
+        row['control'] = medians['gnu-again'] / medians['gnu']
+        row['void'] = abs(row['control'] - 1.0) > CONTROL_BAND + 1e-9
     return row
 
 
@@ -98,6 +112,7 @@ def main():
     ap.add_argument('--cpus', type=int, default=4)
     ap.add_argument('--size-mib', type=int, default=256)
     ap.add_argument('--rounds', type=int, default=5)
+    ap.add_argument('--warmups', type=int, default=2)
     a = ap.parse_args()
     cpus = pinned(a.cpus)
     if cpus is None:
@@ -106,11 +121,12 @@ def main():
     bins = {'molt': (ROOT / a.bin).resolve(), 'gnu': (ROOT / a.gnu).resolve()}
     if a.before_bin:
         bins['before'] = (ROOT / a.before_bin).resolve()
+    bins['gnu-again'] = bins['gnu']
     for name, path in bins.items():
         if not path.is_file():
             print('speed: REFUSED: no %s at %s' % (name, path), flush=True)
             return 2
-    out = {'cpus': cpus, 'host': os.uname().nodename, 'rounds': a.rounds, 'warmups': 1, 'size_mib': a.size_mib,
+    out = {'cpus': cpus, 'host': os.uname().nodename, 'rounds': a.rounds, 'warmups': a.warmups, 'size_mib': a.size_mib,
            'binaries': {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in bins.items()}, 'rows': []}
     with tempfile.TemporaryDirectory(prefix='speed-', dir=ROOT / 'target') as tmp:
         work = pathlib.Path(tmp)
@@ -119,21 +135,25 @@ def main():
         for name, argv, inplace in ROWS:
             times = {k: [] for k in bins}
             answers = set()
-            order = list(bins)
-            for turn in range(a.rounds + 1):
-                for program in (order if turn % 2 == 0 else list(reversed(order))):
+            for turn in range(a.warmups + a.rounds):
+                warm = turn < a.warmups
+                for program in round_order(bins):
                     seconds, answer = run_once(bins[program], argv, data, inplace, work)
                     answers.add(answer)
-                    if turn > 0:
+                    if not warm:
                         times[program].append(seconds)
-                print('speed %s round %d done' % (name, turn), flush=True)
+                    print('run %s %s %s %d seconds=%.4f' % (name, program, 'warmup' if warm else 'round',
+                                                           turn + 1 - (0 if warm else a.warmups), seconds), flush=True)
             row = row_summary(name, argv, times, answers)
             out['rows'].append(row)
             print('speed %s: %s' % (name, json.dumps({k: round(v, 4) for k, v in row['median'].items()})) +
                   ' molt/gnu %.2f' % row['ratio_gnu'] +
-                  (' molt/before %.3f' % row['ratio_before'] if 'ratio_before' in row else ''), flush=True)
+                  (' molt/before %.3f' % row['ratio_before'] if 'ratio_before' in row else '') +
+                  ' control %.3f%s' % (row['control'], ' VOID' if row['void'] else ''), flush=True)
             (ROOT / a.output).write_text(json.dumps(out, indent=1, sort_keys=True) + '\n')
-    print('speed: %d rows recorded (not gated)' % len(out['rows']), flush=True)
+    void = [r['name'] for r in out['rows'] if r['void']]
+    print('speed: %d rows recorded (not gated), %d void%s' % (len(out['rows']), len(void),
+                                                            (': ' + ' '.join(void)) if void else ''), flush=True)
     return 0
 
 
