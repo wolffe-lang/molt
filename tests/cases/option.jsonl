@@ -10,3 +10,15 @@
 {"name":"option-line-length-refused","argv":["--line-length=5","p","in"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"section":"option"}
 {"name":"option-b-refused","argv":["-b","p","in"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"section":"option"}
 {"name":"option-sandbox-refused","argv":["--sandbox","p","in"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"section":"option"}
+{"name":"option-u-minimal-read","argv":["-u","1q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-reads-ahead","argv":["1q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-u-last-peek","argv":["-u","-n","$p;1q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-u-quit-before-last","argv":["-u","-n","1q;$p"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-u-next","argv":["-u","-n","n;q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-u-append-next","argv":["-u","-n","N;q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-u-not-last-append-next","argv":["-u","-n","$!N;q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-u-second-line","argv":["-u","-n","2q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-u-null-data","argv":["-u","-z","1q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-u-long","argv":["--unbuffered","1q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-u-regex-address","argv":["-u","-n","/a/q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
+{"name":"option-u-to-the-end","argv":["-u","$!d;1q"],"stdin":{"text":"a\nb\nc\n"},"stdin_rest":true,"section":"option"}
