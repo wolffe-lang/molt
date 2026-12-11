@@ -12,4 +12,28 @@ fn main() {
     assert(inplace.backup_name("d/f", "old_*") == "old_d/f")
     assert(inplace.backup_name("d/f", "bk/*") == "bk/d/f")
     assert(inplace.backup_name("f", "*") == "f")
+    temporary_names()
+}
+
+// The temporary file's name is random, so no black-box row can make it collide with
+// a file that is there: the names are given here instead. A name that is taken is
+// passed over for the next; a directory that cannot hold one is a failure.
+fn temporary_names() {
+    let dir = "target/tests"
+    let taken = "{dir}/molt-temp-taken"
+    let free = "{dir}/molt-temp-free"
+    fs_remove(taken) else |_| {}
+    fs_remove(free) else |_| {}
+    let held = fs_create(taken) else |_| { -1 }
+    assert(held >= 0)
+    fs_close(held) else |_| {}
+    var temp = ""
+    let fd = inplace.create_temporary(dir, ["molt-temp-taken", "molt-temp-free"], mut temp)
+    assert(fd >= 0 && temp == free)
+    fs_close(fd) else |_| {}
+    var missing = ""
+    assert(inplace.create_temporary("{dir}/no-such-dir", ["x"], mut missing) < 0)
+    assert(missing == "{dir}/no-such-dir/x")
+    fs_remove(taken) else |_| {}
+    fs_remove(free) else |_| {}
 }
