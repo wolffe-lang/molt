@@ -22,6 +22,10 @@
 //   with the groups as that iteration found them (the last exit is then not
 //   taken), unless it is the side that ended the iteration before and that
 //   one was past the minimum;
+// - inside a copy past the first of a repeat (copies k >= 1 of {n} and
+//   {m,n}, iterations k >= 1 of a loop with a minimum), that empty side keeps
+//   its groups, and a loop's last exit after an iteration, where the loop has
+//   room for one more, records one more: the body's first empty match;
 // - any other repeat is that many copies of its operand in order, each
 //   optional one present when it can be, even empty; with no minimum (X{0,n},
 //   n >= 2) the most copies come first, then fewer, each count in priority
@@ -59,16 +63,21 @@ const CAP_SIDE_MARK: int = 43
 
 const CAP_LOOP_EXIT: int = 44
 
+const CAP_LATER_ON: int = 45
+
+const CAP_LATER_OFF: int = 46
+
 /// The walk gives up past this many steps (the message names the bound).
 pub const CAP_STEPS: int = 20000000
 
 // Registers: \0-\9 as start/end pairs (0-19), each group's open position
-// (20-29), the last empty first iteration's groups (30-57), the top of the
-// side table (58), then a block for each loop: its iteration count, iteration
+// (20-29), the last empty first iteration's groups (30-57), whether the walk
+// is inside a copy past the first of a repeat (58), the top of the side table
+// (59), then a block for each loop or counted repeat: its iteration count, iteration
 // start, the trail's length where its first iteration started, its group's
 // start before the iteration, and for a loop over an alternation whether this
 // pass is a replay, its row in the side table, the side that matched and the
-// side that ended the iteration before.
+// side that ended the iteration before; then the copy flag where it started.
 const CAP_OPENS: int = 20
 
 // Set where a loop's empty first iteration ends it, cleared where any loop
@@ -78,7 +87,11 @@ const CAP_EMPTY_ANY: int = 30
 
 const CAP_EMPTY_OLD: int = 31
 
-const CAP_SLOT_TOP: int = 58
+// Inside a copy past the first: copies k >= 1 of {n} and {m,n}, and loop
+// iterations k >= 1 when the loop has a minimum.
+const CAP_LATER: int = 58
+
+const CAP_SLOT_TOP: int = 59
 
 const CAP_LOOPS: int = 60
 
@@ -193,15 +206,17 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
         if node.upper < 0 || node.upper - node.lower == 1 {
             let j = c.loops
             c.loops += 1
-            let head = cap_emit(mut c, CAP_LOOP, 0, next, j, node.lower, node.upper)
+            let exit = cap_emit(mut c, CAP_LOOP_EXIT, next, 0, j, node.lower, node.upper)
+            let head = cap_emit(mut c, CAP_LOOP, 0, exit, j, node.lower, node.upper)
             let tail = cap_emit(mut c, CAP_LOOP_END, head, next, j, node.lower, node.upper)
+            c.prog[exit].y = head
             let operand = copy p.nodes[node.a]
             if operand.op == GROUP_NODE && operand.arg <= 9 { c.prog[tail].z = operand.arg }
             let inner = if operand.op == GROUP_NODE then operand.a else node.a
             if node.upper < 0 && p.nodes[inner].op == ALT_NODE {
                 c.prog[head].v = 1
                 c.prog[tail].v = 1
-                c.prog[head].y = cap_emit(mut c, CAP_LOOP_EXIT, next, 0, j, 0, 0)
+                c.prog[exit].v = 1
                 var after = tail
                 if operand.op == GROUP_NODE && operand.arg <= 9 {
                     after = cap_emit(mut c, CAP_CLOSE, tail, 0, operand.arg, 0, 0)
@@ -245,16 +260,22 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
             let fewer = cap_emit(mut c, CAP_COPIES_FEWER, head, 0, j, 0, 0)
             return cap_emit(mut c, CAP_COPIES_INIT, head, fewer, j, 0, node.upper)
         }
+        // Copy k (from 0) of upper; copies past the first run with the flag set.
+        let j = c.loops
+        c.loops += 1
         var at = next
         var k = node.upper
-        while k > node.lower {
-            let body = cap_node(mut c, p, node.a, at)
-            at = cap_emit(mut c, SPLIT, body, next, 0, 0, 0)
-            k -= 1
-        }
-        k = node.lower
         while k > 0 {
-            at = cap_node(mut c, p, node.a, at)
+            var one = 0
+            if k >= 2 {
+                let off = cap_emit(mut c, CAP_LATER_OFF, at, 0, j, 0, 0)
+                let body = cap_node(mut c, p, node.a, off)
+                one = cap_emit(mut c, CAP_LATER_ON, body, 0, j, 0, 0)
+            } else {
+                one = cap_node(mut c, p, node.a, at)
+            }
+            if k > node.lower { one = cap_emit(mut c, SPLIT, one, next, 0, 0, 0) }
+            at = one
             k -= 1
         }
         return at
@@ -413,6 +434,50 @@ fn cap_empty(
     found
 }
 
+// The loop at head records one more iteration at pos: the first path of its
+// body that matches nothing there, its groups kept (none: nothing changes).
+fn cap_extra(
+    c: SedCaptures,
+    re: Regex,
+    mut st: CapState,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    head: int,
+    pos: int,
+) -> () ! {steps} {
+    var inner = CapState {
+        regs: copy st.regs,
+        trail: List[int](),
+        frames: List[int](),
+        slots: List[int](),
+        steps: st.steps,
+    }
+    inner.regs[CAP_SLOT_TOP] = 0
+    inner.regs[CAP_EMPTY_ANY] = 0
+    if c.prog[head].v == 1 {
+        let r = CAP_LOOPS + CAP_LOOP_REGS * c.prog[head].arg
+        let row = cap_slot(mut inner)
+        cap_set(mut inner, r + 5, row)
+        cap_set(mut inner, r + 4, 0)
+    }
+    let body = c.prog[head].x
+    let tail = c.prog[head].z
+    let found = cap_walk(c, re, mut inner, bytes, lo, hi, body, pos, tail, pos, false) else {
+        st.steps = inner.steps
+        return steps
+    }
+    st.steps = inner.steps
+    if found {
+        var i = 2
+        while i < 20 {
+            if st.regs[i] != inner.regs[i] { cap_set(mut st, i, inner.regs[i]) }
+            i += 1
+        }
+        if st.regs[CAP_EMPTY_ANY] != 0 { cap_set(mut st, CAP_EMPTY_ANY, 0) }
+    }
+}
+
 // The first path in priority order from (pc, pos) to (target, target_pos).
 // It consumes no byte when consume is false. On success the registers hold
 // that path's values; on failure they are as they were.
@@ -523,11 +588,31 @@ fn cap_walk(
                 }
             } else if op == CAP_COPIES {
                 let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
-                pc = if st.regs[r] < st.regs[r + 1] then inst.x else inst.y
+                if st.regs[r] < st.regs[r + 1] {
+                    cap_set(mut st, r + 2, st.regs[CAP_LATER])
+                    if st.regs[r] >= 1 && st.regs[CAP_LATER] != 1 { cap_set(mut st, CAP_LATER, 1) }
+                    pc = inst.x
+                } else {
+                    pc = inst.y
+                }
                 ok = true
             } else if op == CAP_COPIES_END {
                 let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
                 cap_set(mut st, r, st.regs[r] + 1)
+                if st.regs[CAP_LATER] != st.regs[r + 2] {
+                    cap_set(mut st, CAP_LATER, st.regs[r + 2])
+                }
+                pc = inst.x
+                ok = true
+            } else if op == CAP_LATER_ON {
+                let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                cap_set(mut st, r, st.regs[CAP_LATER])
+                if st.regs[CAP_LATER] != 1 { cap_set(mut st, CAP_LATER, 1) }
+                pc = inst.x
+                ok = true
+            } else if op == CAP_LATER_OFF {
+                let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                if st.regs[CAP_LATER] != st.regs[r] { cap_set(mut st, CAP_LATER, st.regs[r]) }
                 pc = inst.x
                 ok = true
             } else if op == CAP_SIDES {
@@ -556,8 +641,16 @@ fn cap_walk(
                     ok = true
                 }
             } else if op == CAP_LOOP_EXIT {
-                // the last exit, unless a side's empty path ended the loop
-                if st.slots[st.regs[CAP_LOOPS + CAP_LOOP_REGS * inst.arg + 5] + 6] == 0 {
+                // The last exit, unless a side's empty path ended the loop. Inside
+                // a copy past the first, one more iteration is recorded where the
+                // loop has room for it: the body's first empty match here.
+                let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                if inst.v == 0 || st.slots[st.regs[r + 5] + 6] == 0 {
+                    let k = st.regs[r]
+                    let room = inst.upper < 0 || k < inst.upper
+                    if st.regs[CAP_LATER] == 1 && k > 0 && room {
+                        cap_extra(c, re, mut st, bytes, lo, hi, inst.y, pos)?
+                    }
                     pc = inst.x
                     ok = true
                 }
@@ -581,6 +674,10 @@ fn cap_walk(
                         st.slots[row + 8] = st.trail.len
                     }
                     if leave { cap_push(mut st, inst.y, pos) }
+                    cap_set(mut st, r + 8, st.regs[CAP_LATER])
+                    if inst.lower >= 1 && k >= 1 && st.regs[CAP_LATER] != 1 {
+                        cap_set(mut st, CAP_LATER, 1)
+                    }
                     cap_set(mut st, r + 1, pos)
                     if k == 0 { cap_set(mut st, r + 2, st.trail.len) }
                     let group = c.prog[inst.z].z
@@ -616,7 +713,17 @@ fn cap_walk(
                                 // side matched empty ends the loop here, once, with
                                 // the groups as the iteration found them.
                                 st.slots[row + 6] = 1
-                                cap_restore(mut st, st.slots[row + 8])
+                                if st.regs[r + 8] == 1 {
+                                    // inside a copy past the first: the side's groups stay
+                                    if st.regs[CAP_EMPTY_ANY] != 0 {
+                                        cap_set(mut st, CAP_EMPTY_ANY, 0)
+                                    }
+                                    if st.regs[CAP_LATER] != 1 {
+                                        cap_set(mut st, CAP_LATER, 1)
+                                    }
+                                } else {
+                                    cap_restore(mut st, st.slots[row + 8])
+                                }
                                 pc = inst.y
                                 ok = true
                                 go = false
@@ -626,6 +733,9 @@ fn cap_walk(
                         st.slots[row + 7] -= 1
                         go = false
                     }
+                }
+                if go && st.regs[CAP_LATER] != st.regs[r + 8] {
+                    cap_set(mut st, CAP_LATER, st.regs[r + 8])
                 }
                 if go && pos != st.regs[r + 1] {
                     if st.regs[CAP_EMPTY_ANY] != 0 {
