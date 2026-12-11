@@ -20,7 +20,8 @@
 //   have been tried; and in an iteration past the first and past the minimum,
 //   a side's first empty path ends the loop there, once, ahead of the rest,
 //   with the groups as that iteration found them (the last exit is then not
-//   taken);
+//   taken), unless it is the side that ended the iteration before and that
+//   one was past the minimum;
 // - any other repeat is that many copies of its operand in order, each
 //   optional one present when it can be, even empty; with no minimum (X{0,n},
 //   n >= 2) the most copies come first, then fewer, each count in priority
@@ -66,7 +67,8 @@ pub const CAP_STEPS: int = 20000000
 // side table (58), then a block for each loop: its iteration count, iteration
 // start, the trail's length where its first iteration started, its group's
 // start before the iteration, and for a loop over an alternation whether this
-// pass is a replay, its row in the side table and the side that matched.
+// pass is a replay, its row in the side table, the side that matched and the
+// side that ended the iteration before.
 const CAP_OPENS: int = 20
 
 // Set where a loop's empty first iteration ends it, cleared where any loop
@@ -607,7 +609,9 @@ fn cap_walk(
                             while st.frames.len > st.slots[row + 4 + side] {
                                 let ignored = (mut st.frames).pop() else 0
                             }
-                            if k > 0 && k >= inst.lower && st.slots[row + 6] == 0 {
+                            // the side that ended the iteration before, past the minimum
+                            let again = st.regs[r + 7] == side && k - 1 >= inst.lower
+                            if k > 0 && k >= inst.lower && st.slots[row + 6] == 0 && !again {
                                 // An iteration past the first and the minimum whose
                                 // side matched empty ends the loop here, once, with
                                 // the groups as the iteration found them.
@@ -632,6 +636,9 @@ fn cap_walk(
                         }
                     }
                     cap_set(mut st, r, k + 1)
+                    if inst.v == 1 && st.regs[r + 7] != st.regs[r + 6] {
+                        cap_set(mut st, r + 7, st.regs[r + 6])
+                    }
                     pc = inst.x
                     ok = true
                 } else if go && k == 0 {
