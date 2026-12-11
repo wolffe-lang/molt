@@ -27,3 +27,6 @@
 {"name":"subst-w-file-twice","argv":["-e","s/a/b/w out","-e","s/c/d/w out"],"stdin":{"text":"a\nc\n"},"tree":true,"section":"subst"}
 {"name":"subst-w-stderr","argv":["-n","s/a/b/w /dev/stderr"],"stdin":{"text":"a\nc\n"},"section":"subst"}
 {"name":"subst-w-unwritable","argv":["s/a/b/w /nonexistent-dir/out"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-w-name-newline","argv":["s/a/b/w\n"],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-w-name-blanks","argv":["s/a/b/w  "],"stdin":{"text":"a\n"},"section":"subst"}
+{"name":"subst-w-name-then-command","argv":["-n","s/a/b/w /dev/stdout\np"],"stdin":{"text":"a\n"},"section":"subst"}
