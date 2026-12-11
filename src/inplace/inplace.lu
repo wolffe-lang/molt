@@ -165,7 +165,7 @@ pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
             }
         }
         fs_rename(temp, path) else |_| {
-            eprint("{st.program}: cannot rename {temp}: {reason()}")
+            eprint("{st.program}: cannot rename {temp} to {path}: {reason()}")
             give_up(mut st, temp)
             return
         }
