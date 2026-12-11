@@ -6,6 +6,8 @@ each address and command.
 m1-commands.jsonl (notes/commands.md): 18 addresses x 31 commands in BRE and ERE on the
 six-line input; 31 commands x 8 inputs x 5 option sets (none, -n, -s over two files, -z,
 -u); 18 addresses x 8 inputs in BRE and ERE under -n with p; the -i form of each command.
+m1-dialect.jsonl: every pattern of one to three of 17 regex symbols, BRE and ERE, through
+s/RE/[&]/ on an eight-line input: sed's regex dialect at its edges.
 tests/corpus/m1-captures.jsonl: seeded patterns with groups, alternation (empty branches
 too), the repeats * + ? and intervals, and backreferences, over the bytes a and b, each in
 BRE and ERE through s/RE/[\\1]...[\\N]<&>/ (N the pattern's groups) on eight lines in one
@@ -22,6 +24,7 @@ count, so a slice never shrinks without this file saying so. Own code.
 """
 import argparse
 import base64
+import itertools
 import json
 import pathlib
 import sys
@@ -66,6 +69,11 @@ SECOND = b'b\nyb\n'
 OPTIONS_M1 = [('none', [], False), ('n', ['-n'], False), ('s', ['-s'], True), ('z', ['-z'], False),
               ('u', ['-u'], False)]
 COMMANDS_FLOOR = 2 * 18 * 31 + 31 * 8 * 5 + 2 * 18 * 8 + 31
+DIALECT_DEST = ROOT / 'tests' / 'cases' / 'm1-dialect.jsonl'
+# Every pattern of one to three of these 17 symbols, in BRE and ERE, through s/RE/[&]/ on DIALECT_INPUT.
+DIALECT_SYMBOLS = ['a', 'b', '.', '*', '+', '?', '{', '}', '(', ')', '|', '[', ']', '^', '$', '\\', '1']
+DIALECT_INPUT = 'ab\na*b\n(a)|b\na{1}+?\n[^$]\n\\1\n\naab.\n'
+DIALECT_FLOOR = 2 * (17 + 17 ** 2 + 17 ** 3)
 
 
 def payload(b):
@@ -116,6 +124,15 @@ def command_cases():
     for command_tag, bre, _ in COMMANDS_M1:
         yield dict(name='m1c-i-%s' % command_tag, argv=['-i', bre, 'in'], stdin={'text': ''},
                    files={'in': payload(PLAIN)}, tree=True, section='m1-commands')
+
+
+def dialect_cases():
+    """sed's regex dialect at its edges: every pattern of one to three symbols, shortest first."""
+    patterns = [''.join(p) for n in (1, 2, 3) for p in itertools.product(DIALECT_SYMBOLS, repeat=n)]
+    for syntax, flags in SYNTAXES:
+        for k, pattern in enumerate(patterns, 1):
+            yield dict(name='m1d-%s-%04d' % (syntax, k), argv=flags + ['s/%s/[&]/' % pattern],
+                       stdin={'text': DIALECT_INPUT}, section='m1-dialect')
 
 
 class Seeded:
@@ -251,12 +268,13 @@ def main():
     a = ap.parse_args()
     rows = list(cases())
     command_rows = list(command_cases())
+    dialect_rows = list(dialect_cases())
     capture_rows = list(capture_cases())
-    names = [c['name'].lower() for c in rows + command_rows + capture_rows]
+    names = [c['name'].lower() for c in rows + command_rows + dialect_rows + capture_rows]
     if len(set(names)) != len(names):
         raise SystemExit('m1-cases: STOP two generated cases share a name, ignoring case')
     for dest, made, floor in ((DEST, rows, FLOOR), (COMMANDS_DEST, command_rows, COMMANDS_FLOOR),
-                              (CAPTURE_DEST, capture_rows, CAPTURE_FLOOR)):
+                              (DIALECT_DEST, dialect_rows, DIALECT_FLOOR), (CAPTURE_DEST, capture_rows, CAPTURE_FLOOR)):
         if len(made) != floor:
             raise SystemExit('m1-cases: STOP %s has %d cases, the floor %d'
                              % (dest.relative_to(ROOT), len(made), floor))
@@ -272,6 +290,8 @@ def main():
           % (len(command_rows), len(ADDRESSES_M1), len(COMMANDS_M1), len(SYNTAXES), len(COMMANDS_M1),
              len(INPUTS_M1), len(OPTIONS_M1), len(ADDRESSES_M1), len(INPUTS_M1), len(SYNTAXES), len(COMMANDS_M1)),
           flush=True)
+    print('m1-cases: %d dialect cases: every pattern of 1 to 3 of %d symbols x %d syntaxes'
+          % (len(dialect_rows), len(DIALECT_SYMBOLS), len(SYNTAXES)), flush=True)
     print('m1-cases: %d capture cases: %d seeded patterns x %d syntaxes, %d lines each'
           % (len(capture_rows), CAPTURE_PATTERNS, len(SYNTAXES), len(CAPTURE_LINES)), flush=True)
     return 0
