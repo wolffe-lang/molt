@@ -5,6 +5,7 @@ Shape of wolffe-lang/scent bc3be25a tools/oracle.py; own code.
 
     tools/oracle [--bin target/native/molt] [--only GLOB] [--field [--cases DIR]]
     tools/oracle --root [--bin target/native/molt] [--only GLOB]
+    tools/oracle [--bin …] [--only GLOB] --capture-reference FILE | --replay-reference FILE
 
 Each case in tests/cases/*.jsonl (one JSON object a line) names `argv` (after argv[0]),
 and may give `stdin` and `files` ({"text": …} or {"base64": …}, each with an optional
@@ -47,8 +48,18 @@ scratch directory in the container's own /tmp, where the cases run too, so a use
 them and nothing root-owned is left in the checkout; only summary.json and the diffs go to
 target/oracle-root/, handed to the checkout's owner. Case names are unique across tests/cases
 and tests/root.
+
+--capture-reference FILE keeps GNU sed's outcomes from a gate run: each case's outcome by name,
+with the case's digest and molt-oracle.toml's [oracle] table, as gzip with no time in it. Only a
+run with nothing differing, no stale review and nothing setup-refused writes it, and any earlier
+file is removed first. --replay-reference FILE compares molt against those outcomes and never
+runs GNU sed, nor looks for it: the PAX posture replay (tools/pax-posture), where .oracle/ is
+absent. Before any case runs, every selected case must be in the file unchanged, and the file's
+pin must be molt-oracle.toml's; otherwise the replay is refused. Both are the gate's alone: no
+--field, no --root.
 """
-import argparse, base64, fnmatch, hashlib, json, os, pathlib, re, resource, shutil, signal, stat, subprocess, sys
+import argparse, base64, fnmatch, gzip, hashlib, json, os, pathlib, re, resource, shutil, signal, stat, subprocess
+import sys
 import tempfile
 import tomllib
 
@@ -210,11 +221,19 @@ def run(binary, case, work, owners=False):
     return outcome
 
 
-def pinned_reference():
-    pin = tomllib.loads((ROOT / 'molt-oracle.toml').read_text())['oracle']
-    reference = ROOT / '.oracle' / 'sed'
+def oracle_pin():
+    return tomllib.loads((ROOT / 'molt-oracle.toml').read_text())['oracle']
+
+
+def in_container():
     if os.environ.get('MOLT_IN_CONTAINER') != '1':
         refuse('the gate runs in the pinned container (tools/in-container)')
+
+
+def pinned_reference():
+    pin = oracle_pin()
+    reference = ROOT / '.oracle' / 'sed'
+    in_container()
     if not pin['binary_sha256']:
         refuse('molt-oracle.toml binary_sha256 is empty: the oracle is not pinned yet')
     if not reference.is_file():
@@ -226,6 +245,42 @@ def pinned_reference():
     if libc != pin['glibc_line']:
         refuse('libc identity: ' + libc)
     return reference
+
+
+def case_digest(case):
+    """A case's identity, as its review and the reference capture name it."""
+    return hashlib.sha256(json.dumps(case, sort_keys=True).encode()).hexdigest()
+
+
+def write_reference(path, pin, captured, counts):
+    """GNU sed's outcomes from a run with nothing wrong: gzip with mtime 0, so the same run gives the same bytes."""
+    if counts['differ'] or counts['stale-review'] or counts['setup-refused']:
+        refuse('only a run with 0 differ, 0 stale reviews and 0 setup-refused may capture a reference')
+    body = json.dumps({'oracle': pin, 'cases': captured}, sort_keys=True, separators=(',', ':')).encode()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(gzip.compress(body, mtime=0))
+
+
+def load_reference(path, pin):
+    """The captured cases, refused when the file cannot be read or was captured against another pin."""
+    try:
+        reference = json.loads(gzip.decompress(path.read_bytes()))
+        cases = reference['cases']
+    except (OSError, EOFError, ValueError, KeyError, TypeError) as e:
+        refuse('the reference %s cannot be read: %s' % (path, e))
+    if reference.get('oracle') != pin:
+        refuse("the reference %s was captured against another oracle pin than molt-oracle.toml's" % path)
+    return cases
+
+
+def replayed(cases, name, case_sha):
+    """GNU sed's captured outcome for a case, refused when the case is not there or has changed since."""
+    saved = cases.get(name)
+    if saved is None:
+        refuse('%s has no outcome in the reference: capture again' % name)
+    if saved.get('case_sha256') != case_sha:
+        refuse('%s changed since the reference was captured: capture again' % name)
+    return saved['gnu']
 
 
 def load_cases(*directories):
@@ -302,7 +357,16 @@ def main():
     ap.add_argument('--field', action='store_true')
     ap.add_argument('--cases')
     ap.add_argument('--root', action='store_true')
+    ap.add_argument('--capture-reference')
+    ap.add_argument('--replay-reference')
     a = ap.parse_args()
+    if a.capture_reference and a.replay_reference:
+        refuse('--capture-reference and --replay-reference are exclusive')
+    if (a.capture_reference or a.replay_reference) and (a.field or a.root):
+        refuse('a reference is captured and replayed by the gate alone: no --field, no --root')
+    capture = ROOT / a.capture_reference if a.capture_reference else None
+    if capture is not None:
+        capture.unlink(missing_ok=True)
     if a.root:
         if a.field or a.cases:
             refuse('--root is the gate: no --field, no --cases')
@@ -314,6 +378,12 @@ def main():
         cases = load_cases(cases_dir(a.field, a.cases))
     check_leg(cases, a.root)
     selected = [c for c in cases if not a.only or fnmatch.fnmatchcase(c['name'], a.only)]
+    replay = None
+    if a.replay_reference:
+        # Every case is checked against the file before any runs.
+        in_container()
+        saved = load_reference(ROOT / a.replay_reference, oracle_pin())
+        replay = {c['name']: replayed(saved, c['name'], case_digest(c)) for c in selected}
     out = ROOT / 'target' / ('oracle-root' if a.root else 'oracle')
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -329,13 +399,17 @@ def main():
         reference = pathlib.Path(os.environ.get('MOLT_FIELD_SED') or shutil.which('gsed') or '')
         if not reference.is_file():
             refuse('no local GNU sed for the field leg (gsed, or MOLT_FIELD_SED)')
+    elif replay is not None:
+        reference = ROOT / a.replay_reference
     else:
         reference = pinned_reference()
     reviews = json.loads((ROOT / 'tests' / 'divergences.json').read_text())
     check_reviews(reviews)
-    print('oracle: %s %s against %s, %d cases' % (
-        'FIELD (non-gating)' if a.field else 'GATE (root leg)' if a.root else 'GATE', ours, reference,
-        len(selected)), flush=True)
+    mode = ('FIELD (non-gating)' if a.field else 'GATE (root leg)' if a.root
+            else "REPLAY (GNU sed never runs: its outcomes from the reference)" if replay is not None
+            else "GATE, capturing GNU sed's outcomes" if capture is not None else 'GATE')
+    print('oracle: %s %s against %s, %d cases' % (mode, ours, reference, len(selected)), flush=True)
+    captured = {}
     scratch = out / 'work'
     if a.root:
         scratch = pathlib.Path(tempfile.mkdtemp(prefix='molt-root-', dir='/tmp'))
@@ -348,15 +422,17 @@ def main():
     for case in selected:
         name = case['name']
         work = scratch / name
+        case_sha = case_digest(case)
         try:
-            gnu = run(reference, case, work / 'gnu', a.root)
+            gnu = replay[name] if replay is not None else run(reference, case, work / 'gnu', a.root)
             molt = run(ours, case, work / 'molt', a.root)
         except SetupRefused as e:
             counts['setup-refused'] += 1
             unlock(work)
             print('SETUP-REFUSED %s: %s' % (name, e), flush=True)
             continue
-        case_sha = hashlib.sha256(json.dumps(case, sort_keys=True).encode()).hexdigest()
+        if capture is not None:
+            captured[name] = {'case_sha256': case_sha, 'gnu': gnu}
         outcome = verdict(reviews.get(name), case_sha, gnu, molt)
         counts[outcome] += 1
         if outcome != 'agree':
@@ -372,6 +448,10 @@ def main():
     print('oracle: %d cases: %d agree, %d reviewed, %d differ, %d stale reviews%s' % (
         len(selected), counts['agree'], counts['reviewed'], counts['differ'], counts['stale-review'],
         ', %d setup-refused' % counts['setup-refused'] if counts['setup-refused'] else ''), flush=True)
+    if capture is not None:
+        write_reference(capture, oracle_pin(), captured, counts)
+        print("oracle: GNU sed's outcomes for %d cases captured to %s" % (len(captured), a.capture_reference),
+              flush=True)
     if a.field:
         return 0
     if counts['setup-refused']:
