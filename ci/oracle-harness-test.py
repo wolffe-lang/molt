@@ -172,12 +172,41 @@ class Load(unittest.TestCase):
         self.assertIn('oracle: REFUSED: two cases share the name word-b, ignoring case', out)
 
 
+class Evidence(unittest.TestCase):
+    """CI's Linux job uploads the harness's summary and diffs, not the scratch tree each
+    case leaves under target/oracle/work: a case may leave a file no one can read there
+    (inplace-unreadable's, mode 0), and one unreadable file fails the whole upload."""
+    def upload_paths(self):
+        text = (ROOT / '.github/workflows/ci.yml').read_text()
+        linux = text.split('\n  linux:\n', 1)[1].split('\n  macos:\n', 1)[0]
+        block = linux[linux.index('uses: actions/upload-artifact@v4'):].split('path: |\n', 1)[1]
+        paths = []
+        for line in block.splitlines():
+            if not line.startswith(' ' * 12):
+                break
+            paths.append(line.strip())
+        return paths
+
+    def test_the_upload_names_the_summary_and_the_diffs(self):
+        paths = self.upload_paths()
+        self.assertIn('target/oracle/summary.json', paths)
+        self.assertIn('target/oracle/diffs', paths)
+
+    def test_the_upload_leaves_out_the_cases_scratch_trees(self):
+        work = 'target/oracle/work'
+        for path in self.upload_paths():
+            path = path.rstrip('/')
+            self.assertFalse(path == work or work.startswith(path + '/') or path.startswith(work + '/'),
+                             'the upload takes in %s through %s' % (work, path))
+
+
 if __name__ == '__main__':
     suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(Run),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Load),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Cases),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Verdict),
-                                unittest.defaultTestLoader.loadTestsFromTestCase(Reviews)])
+                                unittest.defaultTestLoader.loadTestsFromTestCase(Reviews),
+                                unittest.defaultTestLoader.loadTestsFromTestCase(Evidence)])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     print(('PASS' if result.wasSuccessful() else 'FAIL') + ' oracle-harness')
     raise SystemExit(not result.wasSuccessful())
