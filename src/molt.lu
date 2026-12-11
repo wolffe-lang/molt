@@ -24,7 +24,11 @@ fn error_bytes(name: str, middle: str, text: List[byte]) {
 fn script_file(name: List[byte], mut reason: str) -> List[byte] ! {failed} {
     var fd = 0
     if !(name.len == 1 && name[0] == 45 as byte) {
-        fd = fs_open(str_from_utf8(name) else "?") else |_| {
+        let text = run.file_name(name) else |_| {
+            reason = run.not_utf8_reason()
+            return failed
+        }
+        fd = fs_open(text) else |_| {
             reason = os_error_text(os_error())
             return failed
         }
