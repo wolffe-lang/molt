@@ -31,6 +31,11 @@ ROWS = [
     ('translate', ['y/abcxz/ABCXZ/'], False),
     ('join-and-split', ['$!N;P;D'], False),
     ('in-place', ['-i', 's/needle/X/'], True),
+    # What `s` asks before its span search: no line holds a digit and no literal says so;
+    # every line matches and no literal helps; an anchor leaves it to the span search.
+    ('digits', ['-E', 's/[0-9]+/N/'], False),
+    ('class-run', ['-E', 's/[xz]{4}/Q/'], False),
+    ('line-end', ['-E', 's/[xz]+$/!/'], False),
 ]
 
 
