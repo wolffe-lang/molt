@@ -40,7 +40,7 @@ const FILE_BUFFER: int = 4096
 pub fn flush(mut o: Out) -> () ! {io} {
     if o.buf.len == 0 { return }
     fs_write_chunk(o.fd, o.buf) else |_| { return io }
-    o.buf = List[byte]()
+    (mut o.buf).reset()
 }
 
 // One write of bytes lo..hi. To a temporary -i file it goes as the C library
@@ -118,6 +118,8 @@ pub struct Reader {
     buf: List[byte],
     pos: int,
     eof: bool,
+    /// Bytes handed out as lines so far (a turn ends after enough of them).
+    consumed: int,
     status: int,
     program: str,
     /// The byte that ends a line: newline, or NUL under -z.
@@ -138,6 +140,7 @@ pub fn reader_new(names: List[List[byte]], program: str) -> Reader {
         buf: List[byte](),
         pos: 0,
         eof: true,
+        consumed: 0,
         status: 0,
         program: program,
         sep: 10 as byte,
@@ -212,7 +215,7 @@ fn open_next(mut r: Reader) -> bool {
             if r.fd < 0 { continue }
         }
         r.current = index
-        r.buf = List[byte]()
+        (mut r.buf).reset()
         r.pos = 0
         r.eof = false
         return true
@@ -237,8 +240,12 @@ fn refill(mut r: Reader) -> bool ! {fatal} {
             return fatal
         },
     }
+    // The buffer outlives each turn's region: the unread bytes move to its front
+    // in place, through a copy made in the turn's region.
     if r.pos > 0 {
-        r.buf = r.buf[r.pos..r.buf.len]
+        let rest = r.buf[r.pos..r.buf.len]
+        (mut r.buf).reset()
+        for b in rest { (mut r.buf).push(b) }
         r.pos = 0
     }
     for b in chunk { (mut r.buf).push(b) }
@@ -275,11 +282,13 @@ fn next_line(mut r: Reader, separate: bool, mut line: List[byte]) -> bool ! {end
         while i < r.buf.len && r.buf[i] != r.sep { i += 1 }
         if i < r.buf.len {
             line = r.buf[r.pos..i]
+            r.consumed += i + 1 - r.pos
             r.pos = i + 1
             return true
         }
         if !refill(mut r)? {
             line = r.buf[r.pos..r.buf.len]
+            r.consumed += r.buf.len - r.pos
             r.pos = r.buf.len
             return false
         }
@@ -315,7 +324,6 @@ pub fn submatch_path_message(program: str) -> str {
 pub struct Run {
     prog: script.Program,
     regexes: List[re.SedRegex],
-    work: List[re.SedWork],
     /// The last regex used, for the empty regex (-1 before any).
     last_regex: int,
     active: List[bool],
@@ -360,10 +368,20 @@ fn regex_for(mut st: Run, index: int) -> int {
     st.last_regex
 }
 
-fn regex_matches(mut st: Run, index: int, ps: List[byte]) -> bool ! {fatal} {
+// A workspace for each regex, made in the current region: a search grows its
+// workspace (the DFA's states), so each turn of cycles has its own.
+fn workspaces(st: Run) -> List[re.SedWork] {
+    var out = List[re.SedWork]()
+    for r in st.regexes { (mut out).push(re.sed_work(r)) }
+    out
+}
+
+fn regex_matches(mut st: Run, mut work: List[re.SedWork], index: int, ps: List[byte]) -> bool ! {
+    fatal,
+} {
     let k = regex_for(mut st, index)
     if k < 0 { return false }
-    re.sed_matches(st.regexes[k], mut st.work[k], ps, 0, ps.len) else |_| {
+    re.sed_matches(st.regexes[k], mut work[k], ps, 0, ps.len) else |_| {
         eprint(unsupported_message(st.program))
         st.status = 4
         return fatal
@@ -396,6 +414,7 @@ fn at_last(mut st: Run, mut r: Reader, separate: bool) -> bool ! {fatal} {
 fn address_matches(
     mut st: Run,
     mut r: Reader,
+    mut work: List[re.SedWork],
     separate: bool,
     a: script.Addr,
     ps: List[byte],
@@ -404,7 +423,7 @@ fn address_matches(
     if a.kind == script.LINE { return line == a.line }
     if a.kind == script.STEP { return step_matches(a, line) }
     if a.kind == script.LAST { return at_last(mut st, mut r, separate)? }
-    if a.kind == script.REGEX { return regex_matches(mut st, a.regex, ps)? }
+    if a.kind == script.REGEX { return regex_matches(mut st, mut work, a.regex, ps)? }
     true
 }
 
@@ -431,23 +450,30 @@ fn range_starts(mut st: Run, i: int, a2: script.Addr, line: int) -> bool {
     true
 }
 
-fn selected(mut st: Run, mut r: Reader, separate: bool, i: int, ps: List[byte]) -> bool ! {fatal} {
+fn selected(
+    mut st: Run,
+    mut r: Reader,
+    mut work: List[re.SedWork],
+    separate: bool,
+    i: int,
+    ps: List[byte],
+) -> bool ! {fatal} {
     let cmd = copy st.prog.commands[i]
     let line = st.line
     var hit = false
     if cmd.a1.kind == script.NONE {
         hit = true
     } else if cmd.a2.kind == script.NONE {
-        hit = address_matches(mut st, mut r, separate, cmd.a1, ps)?
+        hit = address_matches(mut st, mut r, mut work, separate, cmd.a1, ps)?
     } else if st.active[i] {
         hit = true
         let k = cmd.a2.kind
         if k == script.LINE || k == script.PLUS || k == script.MULT {
             if line >= st.ends[i] { st.active[i] = false }
-        } else if address_matches(mut st, mut r, separate, cmd.a2, ps)? {
+        } else if address_matches(mut st, mut r, mut work, separate, cmd.a2, ps)? {
             st.active[i] = false
         }
-    } else if address_matches(mut st, mut r, separate, cmd.a1, ps)? {
+    } else if address_matches(mut st, mut r, mut work, separate, cmd.a1, ps)? {
         hit = true
         st.active[i] = range_starts(mut st, i, cmd.a2, line)
     }
@@ -457,7 +483,7 @@ fn selected(mut st: Run, mut r: Reader, separate: bool, i: int, ps: List[byte]) 
 // A new stream (the input, or each file under -s and -i): every range closed,
 // but `0,/re/` open, as if line 0 had started it; the hold space empty.
 fn new_stream(mut st: Run) {
-    st.hold = List[byte]()
+    (mut st.hold).reset()
     st.hold_newline = true
     var i = 0
     while i < st.prog.commands.len {
@@ -479,7 +505,12 @@ fn append_range(mut out: List[byte], b: List[byte], lo: int, hi: int) {
 // Replace in ps; true when a replacement was made. An empty match right after
 // the previous match is skipped (its byte is copied and the search moves on),
 // and a number flag counts matches the same way.
-fn substitute(mut st: Run, s: script.Subst, mut ps: List[byte]) -> bool ! {fatal} {
+fn substitute(
+    mut st: Run,
+    mut work: List[re.SedWork],
+    s: script.Subst,
+    mut ps: List[byte],
+) -> bool ! {fatal} {
     let k = regex_for(mut st, s.regex)
     if k < 0 { return false }
     var out = List[byte]()
@@ -490,11 +521,11 @@ fn substitute(mut st: Run, s: script.Subst, mut ps: List[byte]) -> bool ! {fatal
     var replaced = false
     let groups = script.highest_group(s) > 0
     // The pattern space does not change until the loop ends: choose its compile once.
-    let choice = re.sed_choose(st.regexes[k], mut st.work[k], ps, 0, ps.len)
+    let choice = re.sed_choose(st.regexes[k], mut work[k], ps, 0, ps.len)
     while from <= ps.len {
         let span = re.sed_search_chosen(
             st.regexes[k],
-            mut st.work[k],
+            mut work[k],
             ps,
             0,
             ps.len,
@@ -604,7 +635,7 @@ fn line_text(st: Run, text: List[byte]) -> List[byte] {
 fn dump_appends(mut st: Run, index: int) -> () ! {fatal} {
     if st.appends.len == 0 { return }
     let text = copy st.appends
-    st.appends = List[byte]()
+    (mut st.appends).reset()
     write_text(mut st, index, text)?
 }
 
@@ -656,12 +687,17 @@ fn first_newline(st: Run, ps: List[byte]) -> int {
 }
 
 // Run the commands on ps once; how the cycle ends.
-fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[byte]) -> int ! {
-    fatal,
-} {
+fn commands(
+    mut st: Run,
+    mut r: Reader,
+    mut work: List[re.SedWork],
+    separate: bool,
+    out: int,
+    mut ps: List[byte],
+) -> int ! {fatal} {
     var i = 0
     while i < st.prog.commands.len {
-        if !selected(mut st, mut r, separate, i, ps)? {
+        if !selected(mut st, mut r, mut work, separate, i, ps)? {
             // A block not selected is passed over whole: on from its `}`.
             if st.prog.commands[i].name == ch('{') { i = st.prog.commands[i].jump }
         } else {
@@ -673,7 +709,7 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
                 return DELETE
             } else if n == ch('s') {
                 let s = copy st.prog.substs[cmd.subst]
-                if substitute(mut st, s, mut ps)? {
+                if substitute(mut st, mut work, s, mut ps)? {
                     st.replaced = true
                     if s.print { write_out(mut st, out, ps, st.newline)? }
                     if s.wfile >= 0 { write_out(mut st, st.wouts[s.wfile], ps, st.newline)? }
@@ -702,7 +738,8 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
                 for b in "{st.line}".bytes() { (mut number).push(b) }
                 write_out(mut st, out, number, true)?
             } else if n == ch('h') {
-                st.hold = copy ps
+                (mut st.hold).reset()
+                append_range(mut st.hold, ps, 0, ps.len)
                 st.hold_newline = st.newline
             } else if n == ch('H') {
                 (mut st.hold).push(st.sep)
@@ -717,7 +754,8 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
                 st.newline = st.hold_newline
             } else if n == ch('x') {
                 let held = copy st.hold
-                st.hold = copy ps
+                (mut st.hold).reset()
+                append_range(mut st.hold, ps, 0, ps.len)
                 ps = held
                 let held_newline = st.hold_newline
                 st.hold_newline = st.newline
@@ -764,21 +802,53 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
 // Run the script over one stream until it or a `q` ends: each cycle reads a
 // line (unless `D` restarted it), runs the commands and prints the pattern
 // space unless -n or the commands said otherwise.
+// A turn: the cycles one region holds, at most this many, or until about
+// TURN_BYTES of input are read. Each turn's region frees everything its cycles
+// made (lines, pieces of substitutions, workspaces); what lasts from cycle to
+// cycle (the hold space, the append queue, the pattern space `D` keeps, the
+// reader's and the outputs' buffers) is emptied and refilled in place, so it
+// grows only to the largest it has held.
+const TURN_CYCLES: int = 4096
+
+const TURN_BYTES: int = 262144
+
 fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} {
-    var ps = List[byte]()
+    // The pattern space `D` keeps for the next cycle, across a turn's end.
+    var kept = List[byte]()
     var reread = true
-    loop {
-        if reread {
-            if !read(mut st, mut r, separate, mut ps)? { return }
+    var done = false
+    while !done {
+        region turn {
+            var work = workspaces(st)
+            var left = TURN_CYCLES
+            let start = r.consumed
+            while !done && left > 0 && r.consumed - start < TURN_BYTES {
+                left -= 1
+                var ps = List[byte]()
+                if reread {
+                    if !read(mut st, mut r, separate, mut ps)? {
+                        done = true
+                        break
+                    }
+                } else {
+                    append_range(mut ps, kept, 0, kept.len)
+                }
+                reread = true
+                let end = commands(mut st, mut r, mut work, separate, out, mut ps)?
+                if (end == NEXT || end == STOP) && !st.quiet {
+                    write_out(mut st, out, ps, st.newline)?
+                }
+                if end == QUIT && !st.quiet { write_out(mut st, out, ps, true)? }
+                // `D` goes on with the same cycle: what `a` queued waits for its end.
+                if end != RESTART { dump_appends(mut st, out)? }
+                if end == RESTART {
+                    reread = false
+                    (mut kept).reset()
+                    append_range(mut kept, ps, 0, ps.len)
+                }
+                if end == STOP || end == STOP_QUIET || end == QUIT { done = true }
+            }
         }
-        reread = true
-        let end = commands(mut st, mut r, separate, out, mut ps)?
-        if (end == NEXT || end == STOP) && !st.quiet { write_out(mut st, out, ps, st.newline)? }
-        if end == QUIT && !st.quiet { write_out(mut st, out, ps, true)? }
-        // `D` goes on with the same cycle: what `a` queued waits for its end.
-        if end != RESTART { dump_appends(mut st, out)? }
-        if end == RESTART { reread = false }
-        if end == STOP || end == STOP_QUIET || end == QUIT { return }
     }
 }
 
@@ -809,7 +879,6 @@ fn compile_regex(mut st: Run, k: int) -> bool {
         }
         return false
     }
-    (mut st.work).push(re.sed_work(compiled))
     (mut st.regexes).push(compiled)
     true
 }
@@ -878,7 +947,6 @@ pub fn run_new(
     var st = Run {
         prog: prog,
         regexes: List[re.SedRegex](),
-        work: List[re.SedWork](),
         last_regex: -1,
         active: List[bool](),
         ends: List[int](),
@@ -930,7 +998,7 @@ pub fn finish(mut st: Run) {
         flush(mut st.outs[i]) else |_| {
             let what = if st.outs[i].fd == 1 then "stdout" else "<unknown>"
             eprint("{st.program}: couldn't flush {what}: {os_error_text(os_error())}")
-            st.outs[i].buf = List[byte]()
+            (mut st.outs[i].buf).reset()
             st.status = 4
         }
         i += 1
