@@ -3,9 +3,10 @@
 //! hard links keep the old bytes). The temporary file is DIR/sed and six random
 //! characters, created new with mode 0600, given the original's owner where
 //! that is allowed and its mode before the first write. With a suffix, the
-//! original is renamed to its backup first (`*` in the suffix stands for the
-//! file's name). On any failure the temporary file is removed and the original
-//! is left as it was. Measured with black-box runs of GNU sed 4.10.
+//! original is renamed to its backup first (each `*` in the suffix stands for
+//! the operand as given, directory and all). On any failure the temporary file
+//! is removed and the original is left as it was. Measured with black-box runs
+//! of GNU sed 4.10.
 
 use run
 
@@ -20,12 +21,6 @@ fn dir_of(path: str) -> str {
     path[0..at]
 }
 
-fn base_of(path: str) -> str {
-    let at = path.rfind("/") else -1
-    if at < 0 { return path }
-    path[at + 1..path.len]
-}
-
 fn temporary_name(dir: str) -> str {
     var name = "{dir}/sed"
     for n in os_random(6) {
@@ -36,12 +31,11 @@ fn temporary_name(dir: str) -> str {
 }
 
 /// The backup name for `path` under `suffix`: the suffix appended, or, when it
-/// holds `*`, the suffix with each `*` the file's name, in the file's directory.
+/// holds `*`, the suffix with each `*` the operand as given, directory and all
+/// (GNU sed's `-iold_*` on `d/f` is `old_d/f`, measured).
 pub fn backup_name(path: str, suffix: str) -> str {
     if !suffix.contains("*") { return path + suffix }
-    let name = suffix.replace("*", base_of(path))
-    let dir = dir_of(path)
-    if dir == "." then name else "{dir}/{name}"
+    suffix.replace("*", path)
 }
 
 fn reason() -> str {
