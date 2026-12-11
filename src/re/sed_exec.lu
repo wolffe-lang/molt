@@ -325,6 +325,9 @@ pub fn sed_span(
     if choice == 3 && sed_ruled_out(w.other, mut w.other_work, bytes, lo, hi, from) {
         return none
     }
+    if choice == 0 && r.nul_free && sed_ruled_out(r.by_nul, mut w.by_nul, bytes, lo, hi, from) {
+        return none
+    }
     sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)?
 }
 
