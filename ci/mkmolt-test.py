@@ -58,8 +58,8 @@ class Check(unittest.TestCase):
         self.assertIn('machine 183, not x86-64 (62)', self.problems(elf(machine=183)))
 
     def test_32_bit_and_big_endian_are_refused(self):
-        self.assertIn('not a 64-bit ELF', self.problems(elf(klass=1)))
-        self.assertIn('not little-endian', self.problems(elf(data=2)))
+        self.assertEqual(self.problems(elf(klass=1)), ['not a 64-bit ELF (class 1)'])
+        self.assertEqual(self.problems(elf(data=2)), ['not little-endian (data 2)'])
 
     def test_something_that_is_not_elf_is_refused(self):
         self.assertEqual(self.problems(b'#!/bin/sh\n'), ['not an ELF file'])
