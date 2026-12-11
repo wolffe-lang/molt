@@ -2,3 +2,11 @@
 {"name":"option-posix-flag","argv":["--posix","p"],"stdin":{"text":"a\n"},"section":"option"}
 {"name":"option-debug-flag","argv":["--debug","p"],"stdin":{"text":"a\n"},"section":"option"}
 {"name":"option-symlink-follow","argv":["-i","--follow-symlinks","s/a/b/","l"],"stdin":{"text":""},"files":{"t":{"text":"a\n"},"l":{"kind":"symlink","target":"t"}},"section":"option"}
+{"name":"option-permute-n","argv":["p","in","-n"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"section":"option"}
+{"name":"option-double-dash","argv":["-n","--","p","in"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"section":"option"}
+{"name":"option-double-dash-script","argv":["--","-n","in"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"section":"option"}
+{"name":"option-posixly-no-permute","argv":["p","in","-n"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"env":{"POSIXLY_CORRECT":"1"},"section":"option"}
+{"name":"option-l-refused","argv":["-l","5","p","in"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"section":"option"}
+{"name":"option-line-length-refused","argv":["--line-length=5","p","in"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"section":"option"}
+{"name":"option-b-refused","argv":["-b","p","in"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"section":"option"}
+{"name":"option-sandbox-refused","argv":["--sandbox","p","in"],"stdin":{"text":""},"files":{"in":{"text":"a\nb\n"}},"section":"option"}
