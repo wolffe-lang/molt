@@ -39,7 +39,7 @@ pub struct Options {
 
 /// The version text: molt's own, not GNU sed's.
 pub fn version_lines() -> List[str] {
-    ["molt 0.1.0", "GPL-3.0-or-later with the wolf Training Data Permission."]
+    ["molt 0.1.1", "GPL-3.0-or-later with the wolf Training Data Permission."]
 }
 
 /// The usage text for an invocation named `name`.
