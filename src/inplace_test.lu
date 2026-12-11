@@ -1,0 +1,15 @@
+//! member: false
+
+use inplace
+
+fn main() {
+    // Without `*` the suffix is appended to the operand as given.
+    assert(inplace.backup_name("f", ".bak") == "f.bak")
+    assert(inplace.backup_name("d/f", ".bak") == "d/f.bak")
+    // Each `*` is the operand as given, directory and all (GNU sed: `-iold_*` on d/f is old_d/f).
+    assert(inplace.backup_name("f", "old_*") == "old_f")
+    assert(inplace.backup_name("f", "old-*-*") == "old-f-f")
+    assert(inplace.backup_name("d/f", "old_*") == "old_d/f")
+    assert(inplace.backup_name("d/f", "bk/*") == "bk/d/f")
+    assert(inplace.backup_name("f", "*") == "f")
+}
