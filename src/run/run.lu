@@ -805,7 +805,7 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
     var reread = true
     var done = false
     while !done {
-        region turn {
+        if true {
             var work = workspaces(st)
             var left = TURN_CYCLES
             let start = r.consumed
