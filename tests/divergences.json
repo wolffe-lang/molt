@@ -1,4 +1,238 @@
 {
+ "byte-name-inplace-operand": {
+  "case_sha256": "3a65883a81ac9002ddd1e364d56031209ba36515aed303a0a3bfe9c4b7f563ee",
+  "gnu": [
+   "",
+   "",
+   0,
+   [
+    [
+     "?",
+     "0o644",
+     "file",
+     "610a",
+     1,
+     "was ?"
+    ],
+    [
+     "\udcff",
+     "0o644",
+     "file",
+     "620a",
+     1,
+     "new"
+    ]
+   ]
+  ],
+  "molt": [
+   "",
+   "sed: can't read \u00ff: a name that is not UTF-8 is not supported yet\n",
+   2,
+   [
+    [
+     "?",
+     "0o644",
+     "file",
+     "610a",
+     1,
+     "was ?"
+    ],
+    [
+     "\udcff",
+     "0o644",
+     "file",
+     "610a",
+     1,
+     "was \udcff"
+    ]
+   ]
+  ],
+  "rule": "byte-names"
+ },
+ "byte-name-inplace-suffix": {
+  "case_sha256": "2e46d6b6101da821bd63f8b5a7569f656793c0b275c30d27926f8640154e76eb",
+  "gnu": [
+   "",
+   "",
+   0,
+   [
+    [
+     "f",
+     "0o644",
+     "file",
+     "620a",
+     1,
+     "new"
+    ],
+    [
+     "f\udcff",
+     "0o644",
+     "file",
+     "610a",
+     1,
+     "was f"
+    ]
+   ]
+  ],
+  "molt": [
+   "",
+   "sed: cannot rename f to f\u00ff: a name that is not UTF-8 is not supported yet\n",
+   4,
+   [
+    [
+     "f",
+     "0o644",
+     "file",
+     "610a",
+     1,
+     "was f"
+    ]
+   ]
+  ],
+  "rule": "byte-names"
+ },
+ "byte-name-input-operand": {
+  "case_sha256": "c0782226cc78e9e84a5bf3d21520df401a85bfd7ffe4ce6148c3f78a617d3b2a",
+  "gnu": [
+   "610a610a",
+   "",
+   0,
+   [
+    [
+     "?",
+     "0o644",
+     "file",
+     "6465636f790a",
+     1,
+     "was ?"
+    ],
+    [
+     "\udcff",
+     "0o644",
+     "file",
+     "610a",
+     1,
+     "was \udcff"
+    ]
+   ]
+  ],
+  "molt": [
+   "",
+   "sed: can't read \u00ff: a name that is not UTF-8 is not supported yet\n",
+   2,
+   [
+    [
+     "?",
+     "0o644",
+     "file",
+     "6465636f790a",
+     1,
+     "was ?"
+    ],
+    [
+     "\udcff",
+     "0o644",
+     "file",
+     "610a",
+     1,
+     "was \udcff"
+    ]
+   ]
+  ],
+  "rule": "byte-names"
+ },
+ "byte-name-script-file": {
+  "case_sha256": "1c40dee57ad0fb6125b3353b9a6b080aa0259b55113fe71a276c57db1c7abc8e",
+  "gnu": [
+   "610a610a",
+   "",
+   0,
+   [
+    [
+     "?",
+     "0o644",
+     "file",
+     "640a",
+     1,
+     "was ?"
+    ],
+    [
+     "\udcff",
+     "0o644",
+     "file",
+     "700a",
+     1,
+     "was \udcff"
+    ]
+   ]
+  ],
+  "molt": [
+   "",
+   "sed: couldn't open file \u00ff: a name that is not UTF-8 is not supported yet\n",
+   4,
+   [
+    [
+     "?",
+     "0o644",
+     "file",
+     "640a",
+     1,
+     "was ?"
+    ],
+    [
+     "\udcff",
+     "0o644",
+     "file",
+     "700a",
+     1,
+     "was \udcff"
+    ]
+   ]
+  ],
+  "rule": "byte-names"
+ },
+ "byte-name-w-file": {
+  "case_sha256": "6f854003ceb8e5b2bb2ce9c10d48e15995f2b6ce8af350fe0d16f6ee4b56494e",
+  "gnu": [
+   "620a",
+   "",
+   0,
+   [
+    [
+     "?",
+     "0o644",
+     "file",
+     "6b6565700a",
+     1,
+     "was ?"
+    ],
+    [
+     "\udcff",
+     "0o644",
+     "file",
+     "620a",
+     1,
+     "new"
+    ]
+   ]
+  ],
+  "molt": [
+   "",
+   "sed: couldn't open file \u00ff: a name that is not UTF-8 is not supported yet\n",
+   4,
+   [
+    [
+     "?",
+     "0o644",
+     "file",
+     "6b6565700a",
+     1,
+     "was ?"
+    ]
+   ]
+  ],
+  "rule": "byte-names"
+ },
  "capture-gnu-crash-1": {
   "case_sha256": "61bf519365bdbff2361345dda518bfb982be7ac72a386fdc281713fdf635717d",
   "gnu": [
