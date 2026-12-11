@@ -1,6 +1,7 @@
-//! Running a parsed script: the input lines, the cycle, addresses and ranges,
-//! the `s`, `p` and `d` commands, `-n`, `-s`, and output that keeps a last
-//! line without its newline. A line without a newline is written without one;
+//! Running a parsed script: the input lines, the cycle, addresses and ranges
+//! (each file under `-s` and `-i` starts with every range closed), every
+//! command the parser reads, the hold space and the append queue, `-n`, `-s`,
+//! and output that keeps a last line without its newline. A line without a newline is written without one;
 //! anything written after it to the same output starts with the newline it
 //! lacked (GNU sed 4.10, measured). Files that cannot be opened are reported
 //! and skipped (status 2); a read error stops the run (status 4).
@@ -277,6 +278,8 @@ pub struct Run {
     /// The last regex used, for the empty regex (-1 before any).
     last_regex: int,
     active: List[bool],
+    /// Each range's counted end (a line number), while it is open.
+    ends: List[int],
     quiet: bool,
     outs: List[Out],
     /// Each w file's index in outs.
@@ -319,12 +322,40 @@ fn regex_matches(mut st: Run, index: int, ps: List[byte]) -> bool ! {fatal} {
     }
 }
 
+fn step_matches(a: script.Addr, line: int) -> bool {
+    line >= a.line && (line - a.line) % a.step == 0
+}
+
 fn address_matches(mut st: Run, a: script.Addr, ps: List[byte], line: int, last: bool) -> bool ! {
     fatal,
 } {
     if a.kind == script.LINE { return line == a.line }
+    if a.kind == script.STEP { return step_matches(a, line) }
     if a.kind == script.LAST { return last }
     if a.kind == script.REGEX { return regex_matches(mut st, a.regex, ps)? }
+    true
+}
+
+// A range has started at line: note where a counted end is, and answer whether
+// the range goes on past this line. A line-number or `+N` end at or before the
+// start line, and a `first~step` end the start line matches, select the start
+// alone; `~N` ends at the next multiple of N after the start (`~0`: the start
+// alone); a regex or `$` end is looked for from the next line on.
+fn range_starts(mut st: Run, i: int, a2: script.Addr, line: int) -> bool {
+    if a2.kind == script.LINE {
+        st.ends[i] = a2.line
+        return a2.line > line
+    }
+    if a2.kind == script.PLUS {
+        st.ends[i] = line + a2.line
+        return a2.line > 0
+    }
+    if a2.kind == script.MULT {
+        if a2.line <= 0 { return false }
+        st.ends[i] = (line / a2.line + 1) * a2.line
+        return true
+    }
+    if a2.kind == script.STEP { return !step_matches(a2, line) }
     true
 }
 
@@ -337,18 +368,29 @@ fn selected(mut st: Run, i: int, ps: List[byte], line: int, last: bool) -> bool 
         hit = address_matches(mut st, cmd.a1, ps, line, last)?
     } else if st.active[i] {
         hit = true
-        if cmd.a2.kind == script.LINE {
-            if line >= cmd.a2.line { st.active[i] = false }
+        let k = cmd.a2.kind
+        if k == script.LINE || k == script.PLUS || k == script.MULT {
+            if line >= st.ends[i] { st.active[i] = false }
         } else if address_matches(mut st, cmd.a2, ps, line, last)? {
             st.active[i] = false
         }
     } else if address_matches(mut st, cmd.a1, ps, line, last)? {
         hit = true
-        // A line-number end at or before the start line selects the start alone;
-        // any other end is looked for from the next line on.
-        st.active[i] = !(cmd.a2.kind == script.LINE && cmd.a2.line <= line)
+        st.active[i] = range_starts(mut st, i, cmd.a2, line)
     }
     if cmd.negate then !hit else hit
+}
+
+// A new stream (the input, or each file under -s and -i): every range closed,
+// but `0,/re/` open, as if line 0 had started it.
+fn reset_ranges(mut st: Run) {
+    var i = 0
+    while i < st.prog.commands.len {
+        st.active[i] = st.prog.commands[i].a1.kind == script.LINE &&
+            st.prog.commands[i].a1.line == 0
+        st.ends[i] = 0
+        i += 1
+    }
 }
 
 fn append_range(mut out: List[byte], b: List[byte], lo: int, hi: int) {
@@ -724,6 +766,7 @@ pub fn run_new(
         work: List[re.SedWork](),
         last_regex: -1,
         active: List[bool](),
+        ends: List[int](),
         quiet: all_quiet,
         outs: [out_new(1), out_new(2)],
         wouts: List[int](),
@@ -741,8 +784,10 @@ pub fn run_new(
     var i = 0
     while i < st.prog.commands.len {
         (mut st.active).push(false)
+        (mut st.ends).push(0)
         i += 1
     }
+    reset_ranges(mut st)
     i = 0
     while i < st.prog.steps.len {
         let kind = st.prog.steps[i].kind
@@ -782,6 +827,7 @@ pub fn stream_file(mut st: Run, name: List[byte], out: int) -> bool {
     var r = reader_new([copy name], st.program)
     if next_file(mut r) {
         st.line = 0
+        reset_ranges(mut st)
         cycles(mut st, mut r, true, out) else |_| {}
     }
     // Closed here, before the caller renames over the file: GNU sed closes each
@@ -798,6 +844,7 @@ pub fn stream(mut st: Run, mut r: Reader, separate: bool) {
     } else {
         while next_file(mut r) {
             st.line = 0
+            reset_ranges(mut st)
             cycles(mut st, mut r, true, 0) else |_| {}
             if r.status == 4 || st.status == 4 || st.exit >= 0 { break }
         }

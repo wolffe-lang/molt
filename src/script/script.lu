@@ -1,7 +1,8 @@
 //! The sed script parser: `s`, `p`, `d`, `q`, `=`, `y`, the hold space
 //! (`h`, `H`, `g`, `G`, `x`), the next line (`n`, `N`, `D`, `P`), the text
 //! commands `a`, `i` and `c`, labels and branches (`:`, `b`, `t`) and blocks
-//! (`{`, `}`), with line-number, `$` and regex addresses, ranges and `!`; `;`,
+//! (`{`, `}`), with line-number, `first~step`, `$` and regex addresses,
+//! ranges (to an address, `+N` or `~N`; `0,/re/`) and `!`; `;`,
 //! newlines and comments between commands; `#n` as the first line. Every
 //! other GNU sed command is reported as not implemented yet; anything else is
 //! GNU's "unknown command". Each script piece (an -e, or the script operand) is
@@ -24,10 +25,24 @@ pub const LAST: int = 2
 /// An address kind: a regex.
 pub const REGEX: int = 3
 
+/// An address kind: `first~step`, every step-th line from line `first` on
+/// (`line` is first). `N~0` is the line number N.
+pub const STEP: int = 4
+
+/// An address kind, a range's end only: `+N`, the N lines after its start
+/// (`line` is N).
+pub const PLUS: int = 5
+
+/// An address kind, a range's end only: `~N`, up to the next line whose number
+/// is a multiple of N (`line` is N).
+pub const MULT: int = 6
+
 /// One address of a command.
 pub struct Addr {
     kind: int,
     line: int,
+    /// The step of `first~step`.
+    step: int,
     /// An index into Program.regexes; -1 is the empty regex (the last regex used).
     regex: int,
 }
@@ -329,14 +344,17 @@ fn add_regex(mut prog: Program, c: Cursor, mut f: Failure, p: Pattern) -> int ! 
     -1
 }
 
-fn address(mut c: Cursor, mut f: Failure, mut prog: Program) -> Addr ! {invalid} {
-    var a = Addr { kind: NONE, line: 0, regex: -1 }
+// One address; `second` for a range's end, the only place `+N` and `~N` may be.
+fn address(mut c: Cursor, mut f: Failure, mut prog: Program, second: bool) -> Addr ! {invalid} {
+    var a = Addr { kind: NONE, line: 0, step: 0, regex: -1 }
     if digit(peek(c)) {
         a.kind = LINE
         a.line = number(mut c)
         if is(c, '~') {
-            not_yet(mut f, c, "the first~step address")
-            return invalid
+            c.at += 1
+            // A missing step is 0, and `N~0` is the line number N.
+            a.step = number(mut c)
+            if a.step > 0 { a.kind = STEP }
         }
         return a
     }
@@ -368,8 +386,13 @@ fn address(mut c: Cursor, mut f: Failure, mut prog: Program) -> Addr ! {invalid}
         return a
     }
     if is(c, '+') || is(c, '~') {
-        not_yet(mut f, c, "the addr,+N and addr,~N addresses")
-        return invalid
+        a.kind = if is(c, '+') then PLUS else MULT
+        c.at += 1
+        a.line = number(mut c)
+        if !second {
+            fail(mut f, c, c.at, "invalid usage of +N or ~N as first address")
+            return invalid
+        }
     }
     a
 }
@@ -719,14 +742,14 @@ fn label_text(mut c: Cursor) -> List[byte] {
 }
 
 fn command(mut c: Cursor, mut f: Failure, mut prog: Program, mut open: Open) -> () ! {invalid} {
-    let a1 = address(mut c, mut f, mut prog)?
-    var a2 = Addr { kind: NONE, line: 0, regex: -1 }
+    let a1 = address(mut c, mut f, mut prog, false)?
+    var a2 = Addr { kind: NONE, line: 0, step: 0, regex: -1 }
     if a1.kind != NONE {
         skip_blanks(mut c)
         if is(c, ',') {
             c.at += 1
             skip_blanks(mut c)
-            a2 = address(mut c, mut f, mut prog)?
+            a2 = address(mut c, mut f, mut prog, true)?
             if a2.kind == NONE {
                 if c.at < c.text.len { c.at += 1 }
                 fail(mut f, c, c.at, "unexpected ','")
@@ -752,12 +775,9 @@ fn command(mut c: Cursor, mut f: Failure, mut prog: Program, mut open: Open) -> 
     }
     let name = c.text[c.at]
     c.at += 1
-    if a1.kind == LINE && a1.line == 0 {
-        if a2.kind == REGEX {
-            not_yet(mut f, c, "the 0,/regexp/ range")
-        } else {
-            fail(mut f, c, c.at, "invalid usage of line address 0")
-        }
+    // Line 0 only starts `0,/re/`, a range already open on the first line.
+    if a1.kind == LINE && a1.line == 0 && a2.kind != REGEX {
+        fail(mut f, c, c.at, "invalid usage of line address 0")
         return invalid
     }
     if name == ch('q') && a2.kind != NONE {

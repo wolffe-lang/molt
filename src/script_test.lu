@@ -139,6 +139,30 @@ fn main() {
     assert(error(["1,p"]) == "1:3: unexpected ','")
     assert(error(["$!!p"]) == "1:3: multiple '!'s")
     assert(error(["0p"]) == "1:2: invalid usage of line address 0")
+    assert(error(["0~0p"]) == "1:4: invalid usage of line address 0")
+    assert(error(["0,+1p"]) == "1:5: invalid usage of line address 0")
+    assert(error(["0,~2p"]) == "1:5: invalid usage of line address 0")
+    assert(error(["0,$p"]) == "1:4: invalid usage of line address 0")
+    assert(error(["0,//p"]) == "1:0: no previous regular expression")
+    assert(error(["+1p"]) == "1:2: invalid usage of +N or ~N as first address")
+    assert(error(["~1p"]) == "1:2: invalid usage of +N or ~N as first address")
+    let addrs = script.parse([piece("0~3,+2p;2,~4p;1~p;5~0,3~2p;0,/x/p")], mut f) else {
+        assert(false)
+        return
+    }
+    let c0 = addrs.commands[0]
+    assert(c0.a1.kind == script.STEP && c0.a1.line == 0 && c0.a1.step == 3)
+    assert(c0.a2.kind == script.PLUS && c0.a2.line == 2)
+    assert(addrs.commands[1].a2.kind == script.MULT && addrs.commands[1].a2.line == 4)
+    assert(addrs.commands[2].a1.kind == script.LINE && addrs.commands[2].a1.line == 1)
+    let c3 = addrs.commands[3]
+    assert(
+        c3.a1.kind == script.LINE &&
+            c3.a1.line == 5 &&
+            c3.a2.kind == script.STEP &&
+            c3.a2.step == 2,
+    )
+    assert(addrs.commands[4].a1.kind == script.LINE && addrs.commands[4].a1.line == 0)
     assert(error(["/a"]) == "1:2: unterminated address regex")
     assert(error(["s//X/"]) == "1:0: no previous regular expression")
     assert(error(["1\np"]) == "1:2: unknown command: '\n'")
