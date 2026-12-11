@@ -36,6 +36,9 @@ pub fn out_file(fd: int, name: str) -> Out {
 // A temporary file's buffer, in bytes.
 const FILE_BUFFER: int = 4096
 
+// A write at least this long to a stream or a w file bypasses its buffer.
+const DIRECT: int = 65536
+
 /// Write what is buffered; `io` when the write fails.
 pub fn flush(mut o: Out) -> () ! {io} {
     if o.buf.len == 0 { return }
@@ -49,6 +52,17 @@ pub fn flush(mut o: Out) -> () ! {io} {
 // buffer; a write that does not fit fills the 4096-byte buffer, writes it, writes
 // whole buffers of the rest directly and keeps the remainder.
 fn item(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
+    // A long write to a stream or a w file goes out directly: through the buffer,
+    // which lasts the whole run, it would grow the buffer to its own size.
+    if o.name == "" && hi - lo >= DIRECT {
+        flush(mut o)?
+        if lo == 0 && hi == bytes.len {
+            fs_write_chunk(o.fd, bytes) else |_| { return io }
+        } else {
+            fs_write_chunk(o.fd, bytes[lo..hi]) else |_| { return io }
+        }
+        return
+    }
     let space = if o.buffered then FILE_BUFFER - o.buf.len else 0
     if o.name == "" || hi - lo <= space {
         var i = lo
