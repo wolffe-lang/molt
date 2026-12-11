@@ -296,8 +296,13 @@ pub struct Run {
     hold: List[byte],
     /// The number of the line last read (per file under -s and -i).
     line: int,
-    /// Whether the line last read ended with a newline.
+    /// Whether the pattern space's line ends with a newline when printed: false
+    /// for a last line that had none. The flag goes with the bytes: `x` swaps
+    /// it with the hold space's, `h` and `g` copy it, `H`, `G` and `N` take that
+    /// of the part they append (GNU sed 4.10, measured).
     newline: bool,
+    /// The hold space's flag of the same kind.
+    hold_newline: bool,
     /// `q`'s exit status once a `q` ran; -1 before.
     exit: int,
     /// POSIXLY_CORRECT: `n` and `N` at the end of input print nothing.
@@ -416,8 +421,10 @@ fn selected(mut st: Run, mut r: Reader, separate: bool, i: int, ps: List[byte]) 
 }
 
 // A new stream (the input, or each file under -s and -i): every range closed,
-// but `0,/re/` open, as if line 0 had started it.
-fn reset_ranges(mut st: Run) {
+// but `0,/re/` open, as if line 0 had started it; the hold space empty.
+fn new_stream(mut st: Run) {
+    st.hold = List[byte]()
+    st.hold_newline = true
     var i = 0
     while i < st.prog.commands.len {
         st.active[i] = st.prog.commands[i].a1.kind == script.LINE &&
@@ -659,18 +666,25 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
                 write_out(mut st, out, number, true)?
             } else if n == ch('h') {
                 st.hold = copy ps
+                st.hold_newline = st.newline
             } else if n == ch('H') {
                 (mut st.hold).push(st.sep)
                 append_range(mut st.hold, ps, 0, ps.len)
+                st.hold_newline = st.newline
             } else if n == ch('g') {
                 ps = copy st.hold
+                st.newline = st.hold_newline
             } else if n == ch('G') {
                 (mut ps).push(st.sep)
                 append_range(mut ps, st.hold, 0, st.hold.len)
+                st.newline = st.hold_newline
             } else if n == ch('x') {
                 let held = copy st.hold
                 st.hold = copy ps
                 ps = held
+                let held_newline = st.hold_newline
+                st.hold_newline = st.newline
+                st.newline = held_newline
             } else if n == ch('n') {
                 if at_last(mut st, mut r, separate)? {
                     return if st.posix then STOP_QUIET else STOP
@@ -830,6 +844,7 @@ pub fn run_new(
         hold: List[byte](),
         line: 0,
         newline: true,
+        hold_newline: true,
         exit: -1,
         posix: posix,
         appends: List[byte](),
@@ -843,7 +858,7 @@ pub fn run_new(
         (mut st.ends).push(0)
         i += 1
     }
-    reset_ranges(mut st)
+    new_stream(mut st)
     i = 0
     while i < st.prog.steps.len {
         let kind = st.prog.steps[i].kind
@@ -885,7 +900,7 @@ pub fn stream_file(mut st: Run, name: List[byte], out: int) -> bool {
     r.unbuffered = st.unbuffered
     if next_file(mut r) {
         st.line = 0
-        reset_ranges(mut st)
+        new_stream(mut st)
         cycles(mut st, mut r, true, out) else |_| {}
     }
     // Closed here, before the caller renames over the file: GNU sed closes each
@@ -902,7 +917,7 @@ pub fn stream(mut st: Run, mut r: Reader, separate: bool) {
     } else {
         while next_file(mut r) {
             st.line = 0
-            reset_ranges(mut st)
+            new_stream(mut st)
             cycles(mut st, mut r, true, 0) else |_| {}
             if r.status == 4 || st.status == 4 || st.exit >= 0 { break }
         }
