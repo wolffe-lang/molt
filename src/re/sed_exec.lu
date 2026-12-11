@@ -297,7 +297,7 @@ fn sed_ruled_out(
     hi: int,
     from: int,
 ) -> bool {
-    if from > lo { return prefilter_result(re, ws, bytes, from, hi) < 0 }
+    if from > lo { return prefilter_result(re, ws, bytes, from + 1, hi) < 0 }
     let filtered = prefilter_result(re, ws, bytes, lo, hi)
     if filtered < 0 { return true }
     if filtered > 0 || !ws.dfa.enabled || !ws.dfa.simple { return false }
