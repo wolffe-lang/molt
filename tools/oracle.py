@@ -20,7 +20,10 @@ stdout, stderr, the status and, for `tree` cases, every entry's type, mode, targ
 bytes, link count and inode identity are compared: `was P,Q` when the entry is the inode
 the paths P and Q named before the run, `new` otherwise (an -i edit renames a new file
 over its operand). One normalisation: in a stderr line naming an -i temporary file, the
-six random characters after `/sed` are masked.
+six random characters after `/sed` are masked. A name in `argv` or `files` may hold a JSON
+surrogate escape (\udc80 to \udcff) for a byte that is not UTF-8. A case whose files the
+host cannot make (macOS refuses names that are not UTF-8) runs neither program: it is
+setup-refused, never agree; a field run reports it and the gate refuses the run.
 
 tests/divergences.json holds published differences: {name: {rule, case_sha256, gnu, molt}},
 each outcome as [stdout hex, stderr text, status, tree]. A case agrees, is reviewed (its
@@ -40,6 +43,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEMP = re.compile(r'(/sed)[A-Za-z0-9]{6}(:)')
 
 
+class SetupRefused(Exception):
+    """A case's files could not be made on this host; neither program runs."""
+
+
 def refuse(text):
     print('oracle: REFUSED: ' + text, flush=True)
     sys.exit(2)
@@ -54,20 +61,27 @@ def data(spec):
 def prepare(work, case):
     work.mkdir(parents=True)
     for name, spec in case.get('files', {}).items():
-        dest = work / name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        kind = spec.get('kind')
-        if kind == 'dir':
-            dest.mkdir(exist_ok=True)
-        elif kind == 'symlink':
-            dest.symlink_to(spec['target'])
-            continue
-        elif kind == 'hardlink':
-            os.link(work / spec['target'], dest)
-            continue
-        else:
-            dest.write_bytes(data(spec))
-        dest.chmod(spec.get('mode', 0o755 if kind == 'dir' else 0o644))
+        try:
+            make(work, name, spec)
+        except OSError as e:
+            raise SetupRefused('%s: %s' % (name.encode('utf-8', 'surrogateescape').decode('latin-1'), e.strerror))
+
+
+def make(work, name, spec):
+    dest = work / name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    kind = spec.get('kind')
+    if kind == 'dir':
+        dest.mkdir(exist_ok=True)
+    elif kind == 'symlink':
+        dest.symlink_to(spec['target'])
+        return
+    elif kind == 'hardlink':
+        os.link(work / spec['target'], dest)
+        return
+    else:
+        dest.write_bytes(data(spec))
+    dest.chmod(spec.get('mode', 0o755 if kind == 'dir' else 0o644))
 
 
 def inodes(work):
@@ -234,7 +248,7 @@ def main():
     out = ROOT / 'target' / 'oracle'
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    counts = {'agree': 0, 'reviewed': 0, 'differ': 0, 'stale-review': 0}
+    counts = {'agree': 0, 'reviewed': 0, 'differ': 0, 'stale-review': 0, 'setup-refused': 0}
     if not selected:
         print('oracle: 0 cases: nothing to compare', flush=True)
         (out / 'summary.json').write_text(json.dumps(dict(counts, cases=0), sort_keys=True) + '\n')
@@ -255,8 +269,14 @@ def main():
     for case in selected:
         name = case['name']
         work = out / 'work' / name
-        gnu = run(reference, case, work / 'gnu')
-        molt = run(ours, case, work / 'molt')
+        try:
+            gnu = run(reference, case, work / 'gnu')
+            molt = run(ours, case, work / 'molt')
+        except SetupRefused as e:
+            counts['setup-refused'] += 1
+            unlock(work)
+            print('SETUP-REFUSED %s: %s' % (name, e), flush=True)
+            continue
         case_sha = hashlib.sha256(json.dumps(case, sort_keys=True).encode()).hexdigest()
         outcome = verdict(reviews.get(name), case_sha, gnu, molt)
         counts[outcome] += 1
@@ -267,10 +287,13 @@ def main():
             print('%s %s' % (outcome.upper(), name), flush=True)
     summary = dict(counts, cases=len(selected))
     (out / 'summary.json').write_text(json.dumps(summary, sort_keys=True) + '\n')
-    print('oracle: %d cases: %d agree, %d reviewed, %d differ, %d stale reviews' % (
-        len(selected), counts['agree'], counts['reviewed'], counts['differ'], counts['stale-review']), flush=True)
+    print('oracle: %d cases: %d agree, %d reviewed, %d differ, %d stale reviews%s' % (
+        len(selected), counts['agree'], counts['reviewed'], counts['differ'], counts['stale-review'],
+        ', %d setup-refused' % counts['setup-refused'] if counts['setup-refused'] else ''), flush=True)
     if a.field:
         return 0
+    if counts['setup-refused']:
+        refuse('%d cases could not be set up on this host' % counts['setup-refused'])
     return 1 if counts['differ'] or counts['stale-review'] else 0
 
 
