@@ -226,6 +226,56 @@ bytes of both programs on its rows.
   make such names, so on macOS three of them cannot be set up and are reported
   as such.
 
+## Memory and speed
+
+molt runs each turn of up to 4,096 cycles, or 256 KiB of input, in a region of
+its own, and empties the buffers that last from cycle to cycle in place. So a
+stream's peak memory does not grow with its length. `tools/measure.py`
+measures peak memory, release tier against GNU sed, in the pinned image. CI
+gates these rows:
+- four streaming scripts (`s/needle/X/`, `-n '$p'`, `$!N;P;D` and
+  `-i s/needle/X/`) on 1 and 16 MiB inputs, held under 32 MiB and to at most
+  1 MiB of growth;
+- one 16 MiB line under `s/x/y/g`, held to 4 times GNU sed's peak plus 8 MiB;
+- `H;$!d;x;s/\n/,/g` over 16 MiB, held to 3 times GNU sed's plus 8 MiB.
+
+Measured on Linux:
+
+| row | molt | GNU sed |
+|---|---|---|
+| streaming, 1 and 16 MiB | 3.1 to 5.3 MiB, the same at both sizes | 1.5 to 1.9 MiB |
+| one 16 MiB line | 114.3 MiB | 49.9 MiB |
+| the hold space over 16 MiB | 83.3 MiB | 33.9 MiB |
+
+`tools/speed.py` times nine scripts, release tier against GNU sed. It is
+recorded, not gated. Each row reads 256 MiB of 64-byte lines, every other one
+holding `needle`. The figures are medians of 5 rounds after 2 warm-ups, with
+the programs interleaved in each round and GNU sed run again as a control
+(0.993 to 1.020 here; past 3% a row would be void). The rows ran pinned to 4
+logical CPUs, two performance cores of an x86-64 desktop CPU, in the pinned
+image:
+
+| row | script | molt | GNU sed | molt / GNU |
+|---|---|---|---|---|
+| copy | `-n p` | 0.58 s | 0.21 s | 2.7 |
+| substitute | `s/needle/X/` | 2.75 s | 0.43 s | 6.3 |
+| substitute-every | `s/e/E/g` | 4.23 s | 0.97 s | 4.4 |
+| select | `-n /needle/p` | 0.67 s | 0.34 s | 2.0 |
+| submatches | `s/\(ne\)\(edle\)/\2\1/` | 3.69 s | 0.63 s | 5.9 |
+| alternation | `-E s/(a\|b)+c/x/` | 5.39 s | 0.32 s | 16.7 |
+| translate | `y/abcxz/ABCXZ/` | 0.98 s | 0.29 s | 3.4 |
+| join-and-split | `$!N;P;D` | 2.13 s | 0.30 s | 7.2 |
+| in-place | `-i s/needle/X/` | 2.82 s | 0.56 s | 5.0 |
+
+`s` asks the regex engine for a match span on every line, without first asking
+it whether the line can match. Asking first would let the engine's literal
+prefilter and DFA turn a line away at once, as they do for an address like
+`/needle/`. That costs most on lines where nothing matches: the alternation
+row matches no line, and half the substitute row's lines hold no `needle`.
+The per-turn regions cost no speed. The same build with the turn's region
+removed ran every row 7% to 64% longer, paying for its growing memory. One
+1 MiB line under `s/x/y/g` takes molt 0.063 s and GNU sed 0.057 s.
+
 ## Building and testing
 
     tools/fetch-toolchain     # the pinned wolf, lupin and std, by digest
