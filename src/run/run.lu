@@ -94,6 +94,16 @@ pub fn put(mut o: Out, bytes: List[byte], lo: int, hi: int, newline: bool) -> ()
     if o.name == "" && o.buf.len >= 65536 { flush(mut o)? }
 }
 
+/// Write the text of `a`, `i` or `c` (its own newlines included); an empty
+/// text writes nothing.
+pub fn put_text(mut o: Out, text: List[byte]) -> () ! {io} {
+    if text.len == 0 { return }
+    if o.missing { item(mut o, [10 as byte], 0, 1)? }
+    item(mut o, text, 0, text.len)?
+    o.missing = false
+    if o.name == "" && o.buf.len >= 65536 { flush(mut o)? }
+}
+
 /// The input files read as one stream of lines, or, with `separate`, as one
 /// stream each.
 pub struct Reader {
@@ -284,6 +294,11 @@ pub struct Run {
     exit: int,
     /// POSIXLY_CORRECT: `n` and `N` at the end of input print nothing.
     posix: bool,
+    /// The texts `a` queued, written at the end of the cycle or when `n` or
+    /// `N` reads a line.
+    appends: List[byte],
+    /// Whether an `s` replaced since a line was last read or a `t` jumped.
+    replaced: bool,
 }
 
 fn regex_for(mut st: Run, index: int) -> int {
@@ -420,19 +435,38 @@ fn substitute(mut st: Run, s: script.Subst, mut ps: List[byte]) -> bool ! {fatal
     replaced
 }
 
+fn write_failed(mut st: Run, index: int) {
+    let reason = os_error_text(os_error())
+    let name = st.outs[index].name
+    if name == "" {
+        eprint("{st.program}: couldn't write to the output: {reason}")
+    } else {
+        let items = st.outs[index].failed
+        eprint("{st.program}: couldn't write {items} items to {name}: {reason}")
+    }
+    st.status = 4
+}
+
 fn write_out(mut st: Run, index: int, ps: List[byte], newline: bool) -> () ! {fatal} {
     put(mut st.outs[index], ps, 0, ps.len, newline) else |_| {
-        let reason = os_error_text(os_error())
-        let name = st.outs[index].name
-        if name == "" {
-            eprint("{st.program}: couldn't write to the output: {reason}")
-        } else {
-            let items = st.outs[index].failed
-            eprint("{st.program}: couldn't write {items} items to {name}: {reason}")
-        }
-        st.status = 4
+        write_failed(mut st, index)
         return fatal
     }
+}
+
+fn write_text(mut st: Run, index: int, text: List[byte]) -> () ! {fatal} {
+    put_text(mut st.outs[index], text) else |_| {
+        write_failed(mut st, index)
+        return fatal
+    }
+}
+
+// Write what `a` queued, and empty the queue.
+fn dump_appends(mut st: Run, index: int) -> () ! {fatal} {
+    if st.appends.len == 0 { return }
+    let text = copy st.appends
+    st.appends = List[byte]()
+    write_text(mut st, index, text)?
 }
 
 // How a cycle ends.
@@ -464,6 +498,7 @@ fn read(mut st: Run, mut r: Reader, separate: bool, mut ps: List[byte]) -> bool 
     }
     st.line += 1
     st.newline = newline
+    st.replaced = false
     var more = false
     if separate {
         more = more_in_file(mut r) else |_| {
@@ -496,7 +531,10 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
 } {
     var i = 0
     while i < st.prog.commands.len {
-        if selected(mut st, i, ps, st.line, st.last)? {
+        if !selected(mut st, i, ps, st.line, st.last)? {
+            // A block not selected is passed over whole: on from its `}`.
+            if st.prog.commands[i].name == ch('{') { i = st.prog.commands[i].jump }
+        } else {
             let cmd = copy st.prog.commands[i]
             let n = cmd.name
             if n == ch('p') {
@@ -506,9 +544,26 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
             } else if n == ch('s') {
                 let s = copy st.prog.substs[cmd.subst]
                 if substitute(mut st, s, mut ps)? {
+                    st.replaced = true
                     if s.print { write_out(mut st, out, ps, st.newline)? }
                     if s.wfile >= 0 { write_out(mut st, st.wouts[s.wfile], ps, st.newline)? }
                 }
+            } else if n == ch('b') || n == ch('t') && st.replaced {
+                if n == ch('t') { st.replaced = false }
+                if cmd.jump < 0 { return NEXT }
+                i = cmd.jump
+            } else if n == ch('a') {
+                let text = copy st.prog.texts[cmd.text]
+                append_range(mut st.appends, text, 0, text.len)
+            } else if n == ch('i') {
+                let text = copy st.prog.texts[cmd.text]
+                write_text(mut st, out, text)?
+            } else if n == ch('c') {
+                // On a range the text goes out once, at the range's end; with
+                // one address, none, or `!`, on every line selected.
+                let text = copy st.prog.texts[cmd.text]
+                if !st.active[i] { write_text(mut st, out, text)? }
+                return DELETE
             } else if n == ch('q') {
                 st.exit = cmd.code
                 return STOP
@@ -533,9 +588,11 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
             } else if n == ch('n') {
                 if st.last { return if st.posix then STOP_QUIET else STOP }
                 if !st.quiet { write_out(mut st, out, ps, st.newline)? }
+                dump_appends(mut st, out)?
                 if !read(mut st, mut r, separate, mut ps)? { return STOP_QUIET }
             } else if n == ch('N') {
                 if st.last { return if st.posix then STOP_QUIET else STOP }
+                dump_appends(mut st, out)?
                 var next = List[byte]()
                 if !read(mut st, mut r, separate, mut next)? { return STOP }
                 (mut ps).push(10 as byte)
@@ -576,13 +633,83 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
         reread = true
         let end = commands(mut st, mut r, separate, out, mut ps)?
         if (end == NEXT || end == STOP) && !st.quiet { write_out(mut st, out, ps, st.newline)? }
+        // `D` goes on with the same cycle: what `a` queued waits for its end.
+        if end != RESTART { dump_appends(mut st, out)? }
         if end == RESTART { reread = false }
         if end == STOP || end == STOP_QUIET { return }
     }
 }
 
-/// Set a run up: compile every regex (GNU's message and position on an error)
-/// and open every w file. The status is nonzero when it could not be set up.
+// Compile regex k; false (reported) when it is not valid.
+fn compile_regex(mut st: Run, k: int, extended: bool) -> bool {
+    let pattern = copy st.prog.regexes[k]
+    var d = re.diagnostics_new()
+    let compiled = re.sed_compile(pattern.bytes, extended, pattern.icase, mut d) else |_| {
+        var text = "?"
+        for item in d.items {
+            if !item.warning {
+                text = str_from_utf8(item.text) else "?"
+                break
+            }
+        }
+        if text == "character class syntax is [[:space:]], not [:space:]" {
+            eprint("{st.program}: {text}")
+            st.status = 4
+        } else {
+            eprint("{st.program}: -e expression #{pattern.expression}, char {pattern.at}: {text}")
+            st.status = 1
+        }
+        return false
+    }
+    (mut st.work).push(re.sed_work(compiled))
+    (mut st.regexes).push(compiled)
+    true
+}
+
+// Check that `s` command k names no group its regex lacks; false (reported)
+// when it does.
+fn check_subst(mut st: Run, k: int) -> bool {
+    let s = copy st.prog.substs[k]
+    let top = script.highest_group(s)
+    if top == 0 { return true }
+    // The empty regex is checked against the last regex read before it (the
+    // parser refuses one with none before it), and GNU places it at char 0.
+    let r = if s.regex >= 0 then s.regex else st.regexes.len - 1
+    if top <= st.regexes[r].groups { return true }
+    let pattern = copy st.prog.regexes[r]
+    let at = if s.regex >= 0 then pattern.at else 0
+    eprint(
+        "{st.program}: -e expression #{pattern.expression}, char {at}: invalid reference \\{top} on 's' command's RHS",
+    )
+    st.status = 1
+    false
+}
+
+// Open w file k (`/dev/stdout` and `/dev/stderr` are the streams); false
+// (reported) when it cannot be opened.
+fn open_wfile(mut st: Run, k: int) -> bool {
+    let text = name_text(st.prog.wfiles[k])
+    if text == "/dev/stdout" {
+        (mut st.wouts).push(0)
+    } else if text == "/dev/stderr" {
+        (mut st.wouts).push(1)
+    } else {
+        let fd = fs_create(text) else |_| {
+            eprint("{st.program}: couldn't open file {text}: {os_error_text(os_error())}")
+            st.status = 4
+            return false
+        }
+        (mut st.outs).push(out_new(fd))
+        (mut st.wouts).push(st.outs.len - 1)
+    }
+    true
+}
+
+/// Set a run up: take the script's setup steps in the order GNU sed takes them
+/// while it reads the script (compile a regex, check an `s` command's
+/// references, open a w file). The status is nonzero when it could not be set
+/// up; the step that failed has said why. A program a parse error cut short
+/// holds the steps read before the error.
 pub fn run_new(
     take prog: script.Program,
     extended: bool,
@@ -608,6 +735,8 @@ pub fn run_new(
         newline: true,
         exit: -1,
         posix: posix,
+        appends: List[byte](),
+        replaced: false,
     }
     var i = 0
     while i < st.prog.commands.len {
@@ -615,67 +744,19 @@ pub fn run_new(
         i += 1
     }
     i = 0
-    while i < st.prog.regexes.len {
-        let pattern = copy st.prog.regexes[i]
+    while i < st.prog.steps.len {
+        let kind = st.prog.steps[i].kind
+        let k = st.prog.steps[i].index
         i += 1
-        var d = re.diagnostics_new()
-        let compiled = re.sed_compile(pattern.bytes, extended, pattern.icase, mut d) else |_| {
-            var text = "?"
-            for item in d.items {
-                if !item.warning {
-                    text = str_from_utf8(item.text) else "?"
-                    break
-                }
-            }
-            if text == "character class syntax is [[:space:]], not [:space:]" {
-                eprint("{program}: {text}")
-                st.status = 4
-            } else {
-                eprint("{program}: -e expression #{pattern.expression}, char {pattern.at}: {text}")
-                st.status = 1
-            }
-            return st
-        }
-        (mut st.work).push(re.sed_work(compiled))
-        (mut st.regexes).push(compiled)
-    }
-    i = 0
-    while i < st.prog.substs.len {
-        let s = copy st.prog.substs[i]
-        i += 1
-        let top = script.highest_group(s)
-        if top > 0 {
-            // The empty regex is checked against the last regex parsed (the
-            // parser refuses one with none before it), and GNU places it at char 0.
-            let k = if s.regex >= 0 then s.regex else st.regexes.len - 1
-            let pattern = copy st.prog.regexes[k]
-            if top > st.regexes[k].groups {
-                let at = if s.regex >= 0 then pattern.at else 0
-                eprint(
-                    "{program}: -e expression #{pattern.expression}, char {at}: invalid reference \\{top} on 's' command's RHS",
-                )
-                st.status = 1
-                return st
-            }
-        }
-    }
-    i = 0
-    while i < st.prog.wfiles.len {
-        let text = name_text(st.prog.wfiles[i])
-        i += 1
-        if text == "/dev/stdout" {
-            (mut st.wouts).push(0)
-        } else if text == "/dev/stderr" {
-            (mut st.wouts).push(1)
+        var ok = true
+        if kind == script.REGEX_STEP {
+            ok = compile_regex(mut st, k, extended)
+        } else if kind == script.SUBST_STEP {
+            ok = check_subst(mut st, k)
         } else {
-            let fd = fs_create(text) else |_| {
-                eprint("{program}: couldn't open file {text}: {os_error_text(os_error())}")
-                st.status = 4
-                return st
-            }
-            (mut st.outs).push(out_new(fd))
-            (mut st.wouts).push(st.outs.len - 1)
+            ok = open_wfile(mut st, k)
         }
+        if !ok { return st }
     }
     st
 }

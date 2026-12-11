@@ -38,7 +38,70 @@ fn error(pieces: List[str]) -> str {
     "ok"
 }
 
+fn pieces(all: List[str]) -> List[List[byte]] {
+    var out = List[List[byte]]()
+    for p in all { (mut out).push(piece(p)) }
+    out
+}
+
+// The first text a script holds, or "error".
+fn text(all: List[str]) -> List[byte] {
+    var f = failure()
+    let prog = script.parse(pieces(all), mut f) else { return piece("error") }
+    copy prog.texts[0]
+}
+
+// The blocks, labels and branches (`{`, `}`, `:`, `b`, `t`).
+fn control() {
+    var f = failure()
+    let block = script.parse([piece("1{{p}};p")], mut f) else {
+        assert(false)
+        return
+    }
+    assert(
+        block.commands.len == 4 && block.commands[0].name == ch('{') && block.commands[0].jump == 2,
+    )
+    var jumps = script.parse([piece("bz;:z;p;:z"), piece("b"), piece("ta p")], mut f) else {
+        assert(false)
+        return
+    }
+    assert(script.resolve(mut jumps) == 5)
+    assert(
+        jumps.commands[0].jump == 3 &&
+            jumps.commands[4].label == -1 &&
+            jumps.commands[4].jump == -1,
+    )
+    assert(same(jumps.labels[jumps.commands[5].label], "a") && jumps.commands[6].name == ch('p'))
+    var missing = script.parse([piece("b foo;b bar;:foo")], mut f) else {
+        assert(false)
+        return
+    }
+    assert(script.resolve(mut missing) == 1)
+    let labels = script.parse([piece("1{{: a#c\nb a}}")], mut f) else {
+        assert(false)
+        return
+    }
+    assert(same(labels.labels[0], "a") && same(labels.labels[1], "a") && labels.commands.len == 4)
+}
+
 fn main() {
+    control()
+    assert(same(text(["1a foo"]), "foo\n"))
+    assert(same(text(["1a    foo;p}}"]), "foo;p}}\n"))
+    assert(same(text(["1a\\  foo"]), "  foo\n"))
+    assert(same(text(["1a \\  foo"]), "  foo\n"))
+    assert(same(text(["1a\\\n  foo\\\nbar"]), "  foo\nbar\n"))
+    assert(same(text(["1a f\\tb\\\\c\\qd\\ne"]), "f\tb\\cqd\ne\n"))
+    assert(same(text(["1a\\"]), ""))
+    assert(same(text(["1a\\\n"]), "\n"))
+    assert(same(text(["1a foo\\"]), "foo\n"))
+    assert(same(text(["1a foo\\\n"]), "foo\n\n"))
+    assert(same(text(["1a\np"]), "\n"))
+    assert(same(text(["1a\\", "foo"]), "foo\n"))
+    assert(same(text(["1a\\", ""]), "\n"))
+    assert(same(text(["1i\\", "foo\\", "bar"]), "foo\nbar\n"))
+    assert(same(text(["1a foo\\", "p"]), "foo\np\n"))
+    assert(same(text(["1{{c X", "}}"]), "X\n"))
     var f = failure()
     let prog = script.parse([piece("1,/b/I!p;$d\n# comment\ns,a\\,b,[&]\\n,2gw out")], mut f) else {
         assert(false)
@@ -80,4 +143,30 @@ fn main() {
     assert(error(["s//X/"]) == "1:0: no previous regular expression")
     assert(error(["1\np"]) == "1:2: unknown command: '\n'")
     assert(error(["s/[/]/X/", " ; p # c", "/a/ I p"]) == "ok")
+    assert(error(["1a"]) == "1:2: expected \\ after 'a', 'c' or 'i'")
+    assert(error(["1a "]) == "1:3: expected \\ after 'a', 'c' or 'i'")
+    assert(error(["1a", "p"]) == "1:2: expected \\ after 'a', 'c' or 'i'")
+    assert(error(["1a\nfoo"]) == "1:4: unknown command: 'f'")
+    assert(error(["1a f\\x41"]) == "1:6: the escape \\x in a text is not implemented in molt yet")
+    assert(error(["{{p"]) == "1:0: unmatched '{{'")
+    assert(error(["p", "1{{p"]) == "2:0: unmatched '{{'")
+    assert(error(["1{{", "2{{"]) == "2:0: unmatched '{{'")
+    assert(error(["1{{", "2{{", "}}"]) == "1:0: unmatched '{{'")
+    assert(error(["1{{a foo}}"]) == "1:0: unmatched '{{'")
+    assert(error(["1{{p;2}}"]) == "1:6: '}}' doesn't want any addresses")
+    assert(error(["1}}"]) == "1:2: unexpected '}}'")
+    assert(error(["1{{p}}p"]) == "1:5: extra characters after command")
+    assert(error(["1{{p}}}}"]) == "1:5: unexpected '}}'")
+    assert(error(["bx}}"]) == "1:3: unexpected '}}'")
+    assert(error([":x}}"]) == "1:3: unexpected '}}'")
+    assert(error(["1:a"]) == "1:2: : doesn't want any addresses")
+    assert(error(["1!:a"]) == "1:3: : doesn't want any addresses")
+    assert(error([":"]) == "1:1: \":\" lacks a label")
+    assert(error([": "]) == "1:2: \":\" lacks a label")
+    assert(error([":;p"]) == "1:1: \":\" lacks a label")
+    assert(error([":#a"]) == "1:1: \":\" lacks a label")
+    assert(
+        error(["1{{", "p", "}}", "{{;p}}", "1!{{p}}", "1{{p;!}}", "!:a", "b # c\np", "1{{}}"]) ==
+            "ok",
+    )
 }
