@@ -18,8 +18,22 @@ pub struct Options {
     separate: bool,
     in_place: bool,
     suffix: List[byte],
-    /// The script, in pieces: each -e in order, or the first operand alone.
+    /// -z: lines end with NUL.
+    null_data: bool,
+    /// -u: read no more than a line needs, and write each line out at once.
+    unbuffered: bool,
+    /// The script, in pieces: each -e text and -f file name in order, or the
+    /// first operand alone.
     expressions: List[List[byte]],
+    /// Whether each piece is a -f file name.
+    from_file: List[bool],
+    /// Whether -E was in force when each piece was given: GNU sed reads a
+    /// piece as its option comes, so -E reaches only the pieces after it.
+    piece_extended: List[bool],
+    /// How many pieces came before the action was decided (all of them for
+    /// "run"): GNU sed reports an error in those before a later --help,
+    /// --version or bad option.
+    action_at: int,
     files: List[List[byte]],
 }
 
@@ -77,7 +91,10 @@ fn long_key(name: str) -> byte {
     match name {
         "quiet" | "silent" => ch('n'),
         "expression" => ch('e'),
+        "file" => ch('f'),
         "in-place" => ch('i'),
+        "null-data" | "zero-terminated" => ch('z'),
+        "unbuffered" => ch('u'),
         "regexp-extended" => ch('E'),
         "separate" => ch('s'),
         "help" => ch('h'),
@@ -110,12 +127,21 @@ fn bad(mut o: Options, line: List[byte]) {
     o.problem = copy line
 }
 
+fn piece(mut o: Options, text: List[byte], file: bool) {
+    (mut o.expressions).push(copy text)
+    (mut o.from_file).push(file)
+    (mut o.piece_extended).push(o.extended)
+}
+
 // Apply one option, by its short key, with its argument if it takes one.
 fn apply(mut o: Options, key: byte, value: List[byte]) {
     if key == ch('n') { o.quiet = true }
     if key == ch('E') || key == ch('r') { o.extended = true }
     if key == ch('s') { o.separate = true }
-    if key == ch('e') { (mut o.expressions).push(copy value) }
+    if key == ch('z') { o.null_data = true }
+    if key == ch('u') { o.unbuffered = true }
+    if key == ch('e') { piece(mut o, value, false) }
+    if key == ch('f') { piece(mut o, value, true) }
     if key == ch('i') {
         o.in_place = true
         o.separate = true
@@ -189,13 +215,16 @@ fn short_options(mut o: Options, args: List[List[byte]], at: int) -> int {
             c == ch('r') ||
             c == ch('E') ||
             c == ch('s') ||
+            c == ch('z') ||
+            c == ch('u') ||
             c == ch('e') ||
+            c == ch('f') ||
             c == ch('i')
         if !known {
             bad(mut o, quoted("invalid option -- '", [c], "'"))
             return at + 1
         }
-        if c != ch('e') && c != ch('i') {
+        if c != ch('e') && c != ch('f') && c != ch('i') {
             apply(mut o, c, List[byte]())
             j += 1
             continue
@@ -225,7 +254,12 @@ pub fn parse(args: List[List[byte]], posixly: bool) -> Options {
         separate: false,
         in_place: false,
         suffix: List[byte](),
+        null_data: false,
+        unbuffered: false,
         expressions: List[List[byte]](),
+        from_file: List[bool](),
+        piece_extended: List[bool](),
+        action_at: 0,
         files: List[List[byte]](),
     }
     var operands = List[List[byte]]()
@@ -245,7 +279,10 @@ pub fn parse(args: List[List[byte]], posixly: bool) -> Options {
         } else {
             at = short_options(mut o, args, at)
         }
-        if o.action != "run" { return o }
+        if o.action != "run" {
+            o.action_at = o.expressions.len
+            return o
+        }
     }
     var next = 0
     if o.expressions.len == 0 {
@@ -253,12 +290,13 @@ pub fn parse(args: List[List[byte]], posixly: bool) -> Options {
             o.action = "usage"
             return o
         }
-        (mut o.expressions).push(copy operands[0])
+        piece(mut o, operands[0], false)
         next = 1
     }
     while next < operands.len {
         (mut o.files).push(copy operands[next])
         next += 1
     }
+    o.action_at = o.expressions.len
     o
 }

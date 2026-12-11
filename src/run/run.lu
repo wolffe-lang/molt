@@ -85,9 +85,10 @@ fn item(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
     }
 }
 
-/// Write bytes lo..hi as one line, with its newline when it had one.
-pub fn put(mut o: Out, bytes: List[byte], lo: int, hi: int, newline: bool) -> () ! {io} {
-    let nl = [10 as byte]
+/// Write bytes lo..hi as one line, with its newline when it had one; `sep` is
+/// the newline (NUL under -z).
+pub fn put(mut o: Out, bytes: List[byte], lo: int, hi: int, newline: bool, sep: byte) -> () ! {io} {
+    let nl = [sep]
     if o.missing { item(mut o, nl, 0, 1)? }
     item(mut o, bytes, lo, hi)?
     if newline { item(mut o, nl, 0, 1)? }
@@ -97,9 +98,9 @@ pub fn put(mut o: Out, bytes: List[byte], lo: int, hi: int, newline: bool) -> ()
 
 /// Write the text of `a`, `i` or `c` (its own newlines included); an empty
 /// text writes nothing.
-pub fn put_text(mut o: Out, text: List[byte]) -> () ! {io} {
+pub fn put_text(mut o: Out, text: List[byte], sep: byte) -> () ! {io} {
     if text.len == 0 { return }
-    if o.missing { item(mut o, [10 as byte], 0, 1)? }
+    if o.missing { item(mut o, [sep], 0, 1)? }
     item(mut o, text, 0, text.len)?
     o.missing = false
     if o.name == "" && o.buf.len >= 65536 { flush(mut o)? }
@@ -119,6 +120,10 @@ pub struct Reader {
     eof: bool,
     status: int,
     program: str,
+    /// The byte that ends a line: newline, or NUL under -z.
+    sep: byte,
+    /// -u: read a byte at a time, so that no more is taken than a line needs.
+    unbuffered: bool,
 }
 
 /// A reader of the named files in order (`-` is standard input; none means `-`).
@@ -135,6 +140,8 @@ pub fn reader_new(names: List[List[byte]], program: str) -> Reader {
         eof: true,
         status: 0,
         program: program,
+        sep: 10 as byte,
+        unbuffered: false,
     }
 }
 
@@ -183,7 +190,7 @@ fn open_next(mut r: Reader) -> bool {
 // Read more of the open file; false at its end. A read error stops the run.
 fn refill(mut r: Reader) -> bool ! {fatal} {
     if r.eof { return false }
-    let chunk = fs_read_chunk(r.fd, 65536) else |e| match e {
+    let chunk = fs_read_chunk(r.fd, if r.unbuffered then 1 else 65536) else |e| match e {
         eof => {
             r.eof = true
             return false
@@ -231,7 +238,7 @@ fn next_line(mut r: Reader, separate: bool, mut line: List[byte]) -> bool ! {end
     }
     loop {
         var i = r.pos
-        while i < r.buf.len && r.buf[i] != 10 as byte { i += 1 }
+        while i < r.buf.len && r.buf[i] != r.sep { i += 1 }
         if i < r.buf.len {
             line = r.buf[r.pos..i]
             r.pos = i + 1
@@ -289,8 +296,6 @@ pub struct Run {
     hold: List[byte],
     /// The number of the line last read (per file under -s and -i).
     line: int,
-    /// Whether the line last read is the last of its stream.
-    last: bool,
     /// Whether the line last read ended with a newline.
     newline: bool,
     /// `q`'s exit status once a `q` ran; -1 before.
@@ -302,6 +307,10 @@ pub struct Run {
     appends: List[byte],
     /// Whether an `s` replaced since a line was last read or a `t` jumped.
     replaced: bool,
+    /// The byte that ends and joins lines: newline, or NUL under -z.
+    sep: byte,
+    /// -u: each line written out at once.
+    unbuffered: bool,
 }
 
 fn regex_for(mut st: Run, index: int) -> int {
@@ -326,12 +335,36 @@ fn step_matches(a: script.Addr, line: int) -> bool {
     line >= a.line && (line - a.line) % a.step == 0
 }
 
-fn address_matches(mut st: Run, a: script.Addr, ps: List[byte], line: int, last: bool) -> bool ! {
-    fatal,
-} {
+// Whether the line last read is the last of its stream (of its file under -s
+// and -i). Asked only when a command needs it: under -u that reads one byte
+// ahead, as GNU sed does for `$`.
+fn at_last(mut st: Run, mut r: Reader, separate: bool) -> bool ! {fatal} {
+    var more = false
+    if separate {
+        more = more_in_file(mut r) else |_| {
+            st.status = 4
+            return fatal
+        }
+    } else {
+        more = more_anywhere(mut r) else |_| {
+            st.status = 4
+            return fatal
+        }
+    }
+    !more
+}
+
+fn address_matches(
+    mut st: Run,
+    mut r: Reader,
+    separate: bool,
+    a: script.Addr,
+    ps: List[byte],
+) -> bool ! {fatal} {
+    let line = st.line
     if a.kind == script.LINE { return line == a.line }
     if a.kind == script.STEP { return step_matches(a, line) }
-    if a.kind == script.LAST { return last }
+    if a.kind == script.LAST { return at_last(mut st, mut r, separate)? }
     if a.kind == script.REGEX { return regex_matches(mut st, a.regex, ps)? }
     true
 }
@@ -359,22 +392,23 @@ fn range_starts(mut st: Run, i: int, a2: script.Addr, line: int) -> bool {
     true
 }
 
-fn selected(mut st: Run, i: int, ps: List[byte], line: int, last: bool) -> bool ! {fatal} {
+fn selected(mut st: Run, mut r: Reader, separate: bool, i: int, ps: List[byte]) -> bool ! {fatal} {
     let cmd = copy st.prog.commands[i]
+    let line = st.line
     var hit = false
     if cmd.a1.kind == script.NONE {
         hit = true
     } else if cmd.a2.kind == script.NONE {
-        hit = address_matches(mut st, cmd.a1, ps, line, last)?
+        hit = address_matches(mut st, mut r, separate, cmd.a1, ps)?
     } else if st.active[i] {
         hit = true
         let k = cmd.a2.kind
         if k == script.LINE || k == script.PLUS || k == script.MULT {
             if line >= st.ends[i] { st.active[i] = false }
-        } else if address_matches(mut st, cmd.a2, ps, line, last)? {
+        } else if address_matches(mut st, mut r, separate, cmd.a2, ps)? {
             st.active[i] = false
         }
-    } else if address_matches(mut st, cmd.a1, ps, line, last)? {
+    } else if address_matches(mut st, mut r, separate, cmd.a1, ps)? {
         hit = true
         st.active[i] = range_starts(mut st, i, cmd.a2, line)
     }
@@ -490,17 +524,36 @@ fn write_failed(mut st: Run, index: int) {
 }
 
 fn write_out(mut st: Run, index: int, ps: List[byte], newline: bool) -> () ! {fatal} {
-    put(mut st.outs[index], ps, 0, ps.len, newline) else |_| {
+    put(mut st.outs[index], ps, 0, ps.len, newline, st.sep) else |_| {
+        write_failed(mut st, index)
+        return fatal
+    }
+    flush_unbuffered(mut st, index)?
+}
+
+fn write_text(mut st: Run, index: int, text: List[byte]) -> () ! {fatal} {
+    put_text(mut st.outs[index], text, st.sep) else |_| {
+        write_failed(mut st, index)
+        return fatal
+    }
+    flush_unbuffered(mut st, index)?
+}
+
+// Under -u what is written goes out at once.
+fn flush_unbuffered(mut st: Run, index: int) -> () ! {fatal} {
+    if !st.unbuffered || st.outs[index].name != "" { return }
+    flush(mut st.outs[index]) else |_| {
         write_failed(mut st, index)
         return fatal
     }
 }
 
-fn write_text(mut st: Run, index: int, text: List[byte]) -> () ! {fatal} {
-    put_text(mut st.outs[index], text) else |_| {
-        write_failed(mut st, index)
-        return fatal
-    }
+// The text of `i` or `c`: under -z its last newline is a NUL (the text of `a`
+// keeps its newline: GNU sed 4.10, measured).
+fn line_text(st: Run, text: List[byte]) -> List[byte] {
+    var out = copy text
+    if out.len > 0 && st.sep == 0 as byte { out[out.len - 1] = st.sep }
+    out
 }
 
 // Write what `a` queued, and empty the queue.
@@ -521,14 +574,17 @@ const DELETE: int = 1
 // `D` with a newline: no print, and the next cycle starts without reading.
 const RESTART: int = 2
 
-// `q`, or `n` and `N` at the end of input: print unless -n, then stop.
+// `n` and `N` at the end of input: print unless -n, then stop.
 const STOP: int = 3
+
+// `q`: print unless -n, the newline always (one the line lacked too), then stop.
+const QUIT: int = 5
 
 // `n` and `N` at the end of input under POSIXLY_CORRECT: stop, printing nothing.
 const STOP_QUIET: int = 4
 
-// Read the stream's next line into ps, and note its number, whether it ended
-// with a newline and whether it is the last. False at the end of the stream.
+// Read the stream's next line into ps, and note its number and whether it
+// ended with a newline. False at the end of the stream.
 fn read(mut st: Run, mut r: Reader, separate: bool, mut ps: List[byte]) -> bool ! {fatal} {
     var line = List[byte]()
     let newline = next_line(mut r, separate, mut line) else |e| match e {
@@ -541,27 +597,15 @@ fn read(mut st: Run, mut r: Reader, separate: bool, mut ps: List[byte]) -> bool 
     st.line += 1
     st.newline = newline
     st.replaced = false
-    var more = false
-    if separate {
-        more = more_in_file(mut r) else |_| {
-            st.status = 4
-            return fatal
-        }
-    } else {
-        more = more_anywhere(mut r) else |_| {
-            st.status = 4
-            return fatal
-        }
-    }
-    st.last = !more
     ps = line
     true
 }
 
-fn first_newline(ps: List[byte]) -> int {
+// The first line end (newline, NUL under -z) in ps, or -1.
+fn first_newline(st: Run, ps: List[byte]) -> int {
     var k = 0
     while k < ps.len {
-        if ps[k] == 10 as byte { return k }
+        if ps[k] == st.sep { return k }
         k += 1
     }
     -1
@@ -573,7 +617,7 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
 } {
     var i = 0
     while i < st.prog.commands.len {
-        if !selected(mut st, i, ps, st.line, st.last)? {
+        if !selected(mut st, mut r, separate, i, ps)? {
             // A block not selected is passed over whole: on from its `}`.
             if st.prog.commands[i].name == ch('{') { i = st.prog.commands[i].jump }
         } else {
@@ -598,17 +642,17 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
                 let text = copy st.prog.texts[cmd.text]
                 append_range(mut st.appends, text, 0, text.len)
             } else if n == ch('i') {
-                let text = copy st.prog.texts[cmd.text]
+                let text = line_text(st, st.prog.texts[cmd.text])
                 write_text(mut st, out, text)?
             } else if n == ch('c') {
                 // On a range the text goes out once, at the range's end; with
                 // one address, none, or `!`, on every line selected.
-                let text = copy st.prog.texts[cmd.text]
+                let text = line_text(st, st.prog.texts[cmd.text])
                 if !st.active[i] { write_text(mut st, out, text)? }
                 return DELETE
             } else if n == ch('q') {
                 st.exit = cmd.code
-                return STOP
+                return QUIT
             } else if n == ch('=') {
                 var number = List[byte]()
                 for b in "{st.line}".bytes() { (mut number).push(b) }
@@ -616,36 +660,40 @@ fn commands(mut st: Run, mut r: Reader, separate: bool, out: int, mut ps: List[b
             } else if n == ch('h') {
                 st.hold = copy ps
             } else if n == ch('H') {
-                (mut st.hold).push(10 as byte)
+                (mut st.hold).push(st.sep)
                 append_range(mut st.hold, ps, 0, ps.len)
             } else if n == ch('g') {
                 ps = copy st.hold
             } else if n == ch('G') {
-                (mut ps).push(10 as byte)
+                (mut ps).push(st.sep)
                 append_range(mut ps, st.hold, 0, st.hold.len)
             } else if n == ch('x') {
                 let held = copy st.hold
                 st.hold = copy ps
                 ps = held
             } else if n == ch('n') {
-                if st.last { return if st.posix then STOP_QUIET else STOP }
+                if at_last(mut st, mut r, separate)? {
+                    return if st.posix then STOP_QUIET else STOP
+                }
                 if !st.quiet { write_out(mut st, out, ps, st.newline)? }
                 dump_appends(mut st, out)?
                 if !read(mut st, mut r, separate, mut ps)? { return STOP_QUIET }
             } else if n == ch('N') {
-                if st.last { return if st.posix then STOP_QUIET else STOP }
+                if at_last(mut st, mut r, separate)? {
+                    return if st.posix then STOP_QUIET else STOP
+                }
                 dump_appends(mut st, out)?
                 var next = List[byte]()
                 if !read(mut st, mut r, separate, mut next)? { return STOP }
-                (mut ps).push(10 as byte)
+                (mut ps).push(st.sep)
                 append_range(mut ps, next, 0, next.len)
             } else if n == ch('D') {
-                let k = first_newline(ps)
+                let k = first_newline(st, ps)
                 if k < 0 { return DELETE }
                 ps = ps[k + 1..ps.len]
                 return RESTART
             } else if n == ch('P') {
-                let k = first_newline(ps)
+                let k = first_newline(st, ps)
                 let end = if k < 0 then ps.len else k
                 write_out(mut st, out, ps[0..end], if k < 0 then st.newline else true)?
             } else if n == ch('y') {
@@ -675,18 +723,19 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
         reread = true
         let end = commands(mut st, mut r, separate, out, mut ps)?
         if (end == NEXT || end == STOP) && !st.quiet { write_out(mut st, out, ps, st.newline)? }
+        if end == QUIT && !st.quiet { write_out(mut st, out, ps, true)? }
         // `D` goes on with the same cycle: what `a` queued waits for its end.
         if end != RESTART { dump_appends(mut st, out)? }
         if end == RESTART { reread = false }
-        if end == STOP || end == STOP_QUIET { return }
+        if end == STOP || end == STOP_QUIET || end == QUIT { return }
     }
 }
 
 // Compile regex k; false (reported) when it is not valid.
-fn compile_regex(mut st: Run, k: int, extended: bool) -> bool {
+fn compile_regex(mut st: Run, k: int) -> bool {
     let pattern = copy st.prog.regexes[k]
     var d = re.diagnostics_new()
-    let compiled = re.sed_compile(pattern.bytes, extended, pattern.icase, mut d) else |_| {
+    let compiled = re.sed_compile(pattern.bytes, pattern.extended, pattern.icase, mut d) else |_| {
         var text = "?"
         for item in d.items {
             if !item.warning {
@@ -698,7 +747,13 @@ fn compile_regex(mut st: Run, k: int, extended: bool) -> bool {
             eprint("{st.program}: {text}")
             st.status = 4
         } else {
-            eprint("{st.program}: -e expression #{pattern.expression}, char {pattern.at}: {text}")
+            let place = script.place_text(
+                pattern.file,
+                pattern.line,
+                pattern.expression,
+                pattern.at,
+            )
+            eprint("{st.program}: {name_text(place)}: {text}")
             st.status = 1
         }
         return false
@@ -720,9 +775,8 @@ fn check_subst(mut st: Run, k: int) -> bool {
     if top <= st.regexes[r].groups { return true }
     let pattern = copy st.prog.regexes[r]
     let at = if s.regex >= 0 then pattern.at else 0
-    eprint(
-        "{st.program}: -e expression #{pattern.expression}, char {at}: invalid reference \\{top} on 's' command's RHS",
-    )
+    let place = name_text(script.place_text(pattern.file, pattern.line, pattern.expression, at))
+    eprint("{st.program}: {place}: invalid reference \\{top} on 's' command's RHS")
     st.status = 1
     false
 }
@@ -754,10 +808,11 @@ fn open_wfile(mut st: Run, k: int) -> bool {
 /// holds the steps read before the error.
 pub fn run_new(
     take prog: script.Program,
-    extended: bool,
     quiet: bool,
     posix: bool,
     program: str,
+    null_data: bool,
+    unbuffered: bool,
 ) -> Run {
     let all_quiet = quiet || prog.quiet
     var st = Run {
@@ -774,12 +829,13 @@ pub fn run_new(
         status: 0,
         hold: List[byte](),
         line: 0,
-        last: false,
         newline: true,
         exit: -1,
         posix: posix,
         appends: List[byte](),
         replaced: false,
+        sep: if null_data then 0 as byte else 10 as byte,
+        unbuffered: unbuffered,
     }
     var i = 0
     while i < st.prog.commands.len {
@@ -795,7 +851,7 @@ pub fn run_new(
         i += 1
         var ok = true
         if kind == script.REGEX_STEP {
-            ok = compile_regex(mut st, k, extended)
+            ok = compile_regex(mut st, k)
         } else if kind == script.SUBST_STEP {
             ok = check_subst(mut st, k)
         } else {
@@ -825,6 +881,8 @@ pub fn finish(mut st: Run) {
 /// the file is finished and st.exit says the run is over.
 pub fn stream_file(mut st: Run, name: List[byte], out: int) -> bool {
     var r = reader_new([copy name], st.program)
+    r.sep = st.sep
+    r.unbuffered = st.unbuffered
     if next_file(mut r) {
         st.line = 0
         reset_ranges(mut st)

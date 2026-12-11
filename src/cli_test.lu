@@ -71,6 +71,24 @@ fn main() {
             "option '--quiet' doesn't allow an argument",
         ),
     )
+    let pieces = cli.parse(args(["-f", "s", "-e", "p", "-E", "--expression=q", "-fs2"]), false)
+    assert(pieces.action == "run" && pieces.expressions.len == 4 && pieces.action_at == 4)
+    assert(
+        pieces.from_file[0] && !pieces.from_file[1] && !pieces.from_file[2] && pieces.from_file[3],
+    )
+    assert(
+        !pieces.piece_extended[1] && pieces.piece_extended[2] && same(pieces.expressions[3], "s2"),
+    )
+    let early = cli.parse(args(["-e", "k", "--version", "-e", "p"]), false)
+    assert(early.action == "version" && early.action_at == 1)
+    let operand = cli.parse(args(["p", "-E"]), false)
+    assert(operand.action_at == 1 && operand.piece_extended[0] && !operand.from_file[0])
+    let zu = cli.parse(args(["-zu", "p"]), false)
+    assert(zu.null_data && zu.unbuffered)
+    let long_zu = cli.parse(args(["--null-data", "--unb", "--file=s"]), false)
+    assert(long_zu.null_data && long_zu.unbuffered && long_zu.from_file[0])
+    assert(cli.parse(args(["--zero-terminated", "p"]), false).null_data)
+    assert(same(cli.parse(args(["-f"]), false).problem, "option requires an argument -- 'f'"))
     let usage = cli.usage_lines("sed")
     assert(usage[0] == "Usage: sed [OPTION]... {{script-only-if-no-other-script}} [input-file]...")
     assert(cli.version_lines()[0] == "molt 0.1.0")

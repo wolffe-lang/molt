@@ -24,7 +24,21 @@ fn same(b: List[byte], s: str) -> bool {
 }
 
 fn failure() -> script.Failure {
-    script.Failure { text: List[byte](), expression: 0, at: 0, positioned: false }
+    script.failure_new()
+}
+
+// The error a -f file gives, as GNU words its place, or "ok".
+fn file_error(text: str) -> str {
+    var prog = script.program_new()
+    var open = script.open_new()
+    var f = failure()
+    script.parse_piece(piece(text), 0, piece("s"), false, mut prog, mut open, mut f) else |_| {
+        return str_from_utf8(script.failure_text(f)) else "?"
+    }
+    script.finish(mut prog, mut open, mut f) else |_| {
+        return str_from_utf8(script.failure_text(f)) else "?"
+    }
+    "ok"
 }
 
 // The error a script gives: "N:M: text", or "ok".
@@ -193,4 +207,38 @@ fn main() {
         error(["1{{", "p", "}}", "{{;p}}", "1!{{p}}", "1{{p;!}}", "!:a", "b # c\np", "1{{}}"]) ==
             "ok",
     )
+    assert(file_error("p\ns/a\n") == "file s line 2: unterminated 's' command")
+    assert(file_error("\n\n1{{\n") == "file s line 3: unmatched '{{'")
+    assert(file_error("1{{\n2{{\n}}\n") == "file s line 1: unmatched '{{'")
+    assert(file_error("/x/{{\np\n}}\n}}\n") == "file s line 4: unexpected '}}'")
+    assert(file_error("s/a/b/w\n") == "file s line 2: missing filename in r/R/w/W commands")
+    assert(file_error("y/ab/x/\n") == "file s line 1: 'y' command strings have different lengths")
+    assert(file_error(":\n") == "file s line 1: \":\" lacks a label")
+    assert(file_error("p # c\n1a\\\nfoo\nk\n") == "file s line 4: unknown command: 'k'")
+    assert(error(["s/a/b/w\n"]) == "1:8: missing filename in r/R/w/W commands")
+    assert(error(["s/a/b/w  "]) == "1:9: missing filename in r/R/w/W commands")
+    var regexes = script.program_new()
+    var open = script.open_new()
+    var f2 = failure()
+    script.parse_piece(
+        piece("s/\\(/x/\n/a/p"),
+        0,
+        piece("s"),
+        true,
+        mut regexes,
+        mut open,
+        mut f2,
+    ) else {
+        assert(false)
+        return
+    }
+    assert(
+        regexes.regexes[0].extended &&
+            regexes.regexes[0].line == 2 &&
+            same(regexes.regexes[0].file, "s"),
+    )
+    assert(regexes.regexes[1].line == 2)
+    let place = script.place_text(piece("s"), 4, 0, 0)
+    assert(same(place, "file s line 4"))
+    assert(same(script.place_text(List[byte](), 0, 2, 7), "-e expression #2, char 7"))
 }
