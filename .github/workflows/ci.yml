@@ -182,9 +182,11 @@ jobs:
         with:
           name: linux-evidence
           include-hidden-files: true
+          # Not target/oracle/work: a case's scratch tree may hold a file no one can read.
           path: |
             .oracle/identity.json
-            target/oracle
+            target/oracle/summary.json
+            target/oracle/diffs
             target/tests
   macos:
     needs: plan
