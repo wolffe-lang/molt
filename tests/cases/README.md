@@ -26,6 +26,12 @@ section field:
   and suffix, a `-f` file and a `w` file), each beside a file named `?` that
   must be left alone. macOS cannot make such names, so there the cases that
   need one are refused before either program runs.
+- `span-gate.jsonl`: what `s` asks before it searches a line for a span (the
+  regex engine's literal prefilter, then its DFA), at the edges where a wrong
+  answer would show: a line holding the literal with no match on it, literals
+  inside an alternation, empty matches under `g` and a number flag, the next
+  literal right where a search resumes, and a pattern space holding every byte
+  value.
 
 `m1-generated.jsonl` is written by `tools/m1-cases` (the product is in its
 header and in `notes/first-light.md`). The same tool writes the seeded capture

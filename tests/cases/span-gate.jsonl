@@ -1,0 +1,11 @@
+{"name":"span-gate-literal-no-match","argv":["s/needle[0-9]/<&>/"],"stdin":{"text":"needle x\nother needle\nneedle9\nnone\n"},"section":"span-gate"}
+{"name":"span-gate-literal-no-match-ere","argv":["-E","s/(ne+dle)+ [0-9]/<&>/"],"stdin":{"text":"needle x\nneedle 7\n"},"section":"span-gate"}
+{"name":"span-gate-union","argv":["-E","s/needle|other/<&>/"],"stdin":{"text":"other only\nneedle only\nneither\n"},"section":"span-gate"}
+{"name":"span-gate-union-g","argv":["-E","s/xx|needle|other/[&]/g"],"stdin":{"text":"needle other xx\n"},"section":"span-gate"}
+{"name":"span-gate-grouped-alternation","argv":["-E","s/(needle|other) /<&>/"],"stdin":{"text":"other  zz\nneedle xx\n"},"section":"span-gate"}
+{"name":"span-gate-alternation-g","argv":["s/z\\(needle\\|other\\)/<&>/g"],"stdin":{"text":"zother zneedle zother\n"},"section":"span-gate"}
+{"name":"span-gate-empty-g","argv":["s/z*/-/g"],"stdin":{"text":"abc\nzz\n\nazb\n"},"section":"span-gate"}
+{"name":"span-gate-empty-literal-g","argv":["s/\\(needle\\)*/-/g"],"stdin":{"text":"needle x\nx needle\n"},"section":"span-gate"}
+{"name":"span-gate-empty-nth","argv":["s/x*/-/3"],"stdin":{"text":"ab\nabc\n"},"section":"span-gate"}
+{"name":"span-gate-literal-at-from-g","argv":["s/e/E/g"],"stdin":{"text":"needle\nee\ne\n"},"section":"span-gate"}
+{"name":"span-gate-all-bytes","argv":["-e","s/a/&\\n/","-e","s/.\u0001/<&>/"],"stdin":{"base64":"AAECAwQFBgcICQsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+f4CBgoOEhYaHiImKi4yNjo+QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr/AwcLDxMXGx8jJysvMzc7P0NHS09TV1tfY2drb3N3e3+Dh4uPk5ebn6Onq6+zt7u/w8fLz9PX29/j5+vv8/f7/Cg=="},"section":"span-gate"}
