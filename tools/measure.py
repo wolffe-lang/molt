@@ -34,7 +34,7 @@ STREAM = [
 ]
 GROWTH = [
     ('long-line', ['s/x/y/g'], 'line', 4),
-    ('hold-everything', ['H;$!d;x;s/\n/,/g'], 'large', 3),
+    ('hold-everything', ['H;$!d;x;s/\\n/,/g'], 'large', 3),
 ]
 SIZES = {'small': MIB, 'large': 16 * MIB, 'line': 16 * MIB}
 
@@ -113,7 +113,9 @@ def verdict(results):
                 failures.append('%s: %s: no peak was read' % (name, size))
                 continue
             same = [pair['molt'][k] == pair['gnu'][k] for k in ('stdout_bytes', 'stdout_sha256', 'status')]
-            if not all(same):
+            if all(same) and pair['molt']['status'] != 0:
+                failures.append('%s: %s: exit status %d, not 0' % (name, size, pair['molt']['status']))
+            elif not all(same):
                 failures.append('%s: %s: molt and GNU sed give different output or status' % (name, size))
         if any('no peak' in f for f in failures if f.startswith(name + ':')):
             continue
