@@ -281,12 +281,14 @@ pub fn sed_search_chosen(
     unsupported
 }
 
-// Whether one compile, with its scratch, rules out any match in the window before a span
-// search, for the first search of a window (from at lo): its prefilter's literal (which every
-// match holds) is absent; or the prefilter cannot tell, the DFA is dense (no anchor or word
-// edge, so one table step a byte) and it reads no match. Anything else is left to the span
-// search, never to the engine's own any-match search, which would read the window again at
-// the span search's own cost.
+// Whether one compile, with its scratch, rules out any match in the window at or after `from`
+// before a span search. The prefilter's literal is one every match holds. For the first search
+// of a window (from at lo): the literal is absent; or the prefilter cannot tell, the DFA is
+// dense (no anchor or word edge, so one table step a byte) and it reads no match. For a later
+// search (under `g` or a number flag): the literal is absent from from..hi, where any match
+// starting at or after `from` lies; the prefilter only, so the price is one scan that stops at
+// the next literal. Anything else is left to the span search, never to the engine's own
+// any-match search, which would read the window again at the span search's own cost.
 fn sed_ruled_out(
     re: Regex,
     mut ws: Workspace,
@@ -295,7 +297,7 @@ fn sed_ruled_out(
     hi: int,
     from: int,
 ) -> bool {
-    if from > lo { return false }
+    if from > lo { return prefilter_result(re, ws, bytes, from, hi) < 0 }
     let filtered = prefilter_result(re, ws, bytes, lo, hi)
     if filtered < 0 { return true }
     if filtered > 0 || !ws.dfa.enabled || !ws.dfa.simple { return false }
@@ -305,7 +307,8 @@ fn sed_ruled_out(
 /// The leftmost-longest match at or after `from` in the window lo..hi, its compile chosen by
 /// sed_choose over the same window: what `s` calls for each search of one pattern space. The
 /// first search asks the compile's prefilter and dense DFA before it reads the window for a
-/// span. A window holding every byte value has no compile to ask and is searched as it is.
+/// span, and a later one the prefilter over the rest. A window holding every byte value has no
+/// compile to ask and is searched as it is.
 pub fn sed_span(
     r: SedRegex,
     mut w: SedWork,
