@@ -10,6 +10,9 @@
 //   its minimum, is a loop: an iteration that matches nothing is taken only as
 //   the first one, and ends the loop; iterations still owed to the minimum
 //   after the first are met by empty matches that set no group;
+// - a `*` iteration after the first that took the empty first iteration of a
+//   loop inside it gives back the groups that empty iteration set, and the
+//   loop's own group keeps its earlier start;
 // - any other repeat is that many copies of its operand in order, each
 //   optional one present when it can be, even empty; with no minimum (X{0,n},
 //   n >= 2) the most copies come first, then fewer, each count in priority
@@ -41,10 +44,21 @@ const CAP_COPIES_END: int = 39
 pub const CAP_STEPS: int = 20000000
 
 // Registers: \0-\9 as start/end pairs (0-19), each group's open position
-// (20-29), then each loop's iteration count and iteration start.
+// (20-29), the last empty first iteration's groups (30-57), then a block for
+// each loop: its iteration count, iteration start, the trail's length where
+// its first iteration started, and its group's start before the iteration.
 const CAP_OPENS: int = 20
 
-const CAP_LOOPS: int = 30
+// Set where a loop's empty first iteration ends it, cleared where any loop
+// iteration starts or ends: whether that iteration changed a group, then for
+// \1-\9 whether it changed and the start and end it had before.
+const CAP_EMPTY_ANY: int = 30
+
+const CAP_EMPTY_OLD: int = 31
+
+const CAP_LOOPS: int = 58
+
+const CAP_LOOP_REGS: int = 8
 
 struct CapInst {
     op: int,
@@ -141,6 +155,8 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
             c.loops += 1
             let head = cap_emit(mut c, CAP_LOOP, 0, next, j, node.lower, node.upper)
             let tail = cap_emit(mut c, CAP_LOOP_END, head, next, j, node.lower, node.upper)
+            let operand = copy p.nodes[node.a]
+            if operand.op == GROUP_NODE && operand.arg <= 9 { c.prog[tail].z = operand.arg }
             let body = cap_node(mut c, p, node.a, tail)
             c.prog[head].x = body
             c.prog[head].z = tail
@@ -201,6 +217,55 @@ fn cap_byte(c: SedCaptures, inst: CapInst, b: int) -> bool {
     if inst.op == ANY { return true }
     if inst.op == CLASS { return c.classes[inst.arg * 256 + b] }
     if c.icase then ascii_fold(b) == ascii_fold(inst.arg) else b == inst.arg
+}
+
+// A loop's empty first iteration ends it: note which of \1-\9 that iteration
+// changed, with the values they had where it started (the trail from mark).
+fn cap_mark_empty(mut st: CapState, mark: int) {
+    var before = List[int]()
+    var i = 0
+    while i < 20 {
+        (mut before).push(st.regs[i])
+        i += 1
+    }
+    var t = st.trail.len - 2
+    while t >= mark {
+        let index = st.trail[t]
+        if index < 20 { before[index] = st.trail[t + 1] }
+        t -= 2
+    }
+    var any = 0
+    var g = 1
+    while g <= 9 {
+        let e = CAP_EMPTY_OLD + 3 * (g - 1)
+        let changed = before[2 * g] != st.regs[2 * g] || before[2 * g + 1] != st.regs[2 * g + 1]
+        let flag = if changed then 1 else 0
+        if st.regs[e] != flag { cap_set(mut st, e, flag) }
+        if changed {
+            cap_set(mut st, e + 1, before[2 * g])
+            cap_set(mut st, e + 2, before[2 * g + 1])
+            any = 1
+        }
+        g += 1
+    }
+    if st.regs[CAP_EMPTY_ANY] != any { cap_set(mut st, CAP_EMPTY_ANY, any) }
+}
+
+// A `*` iteration after the first that took a nested loop's empty first
+// iteration gives back the groups that iteration changed, and the loop's own
+// group keeps the start it had before.
+fn cap_give_back(mut st: CapState, group: int, start: int) {
+    var g = 1
+    while g <= 9 {
+        let e = CAP_EMPTY_OLD + 3 * (g - 1)
+        if st.regs[e] != 0 {
+            cap_set(mut st, 2 * g, st.regs[e + 1])
+            cap_set(mut st, 2 * g + 1, st.regs[e + 2])
+        }
+        g += 1
+    }
+    if group > 0 && st.regs[2 * group] >= 0 && start >= 0 { cap_set(mut st, 2 * group, start) }
+    cap_set(mut st, CAP_EMPTY_ANY, 0)
 }
 
 // Whether the loop body from pc can match nothing at pos and reach tail, with
@@ -314,22 +379,24 @@ fn cap_walk(
                 pc = inst.x
                 ok = true
             } else if op == CAP_LOOP_INIT {
-                cap_set(mut st, CAP_LOOPS + 2 * inst.arg, 0)
+                cap_set(mut st, CAP_LOOPS + CAP_LOOP_REGS * inst.arg, 0)
                 pc = inst.x
                 ok = true
             } else if op == CAP_COPIES_INIT {
                 // registers: the copies taken, then the count this path wants
-                cap_set(mut st, CAP_LOOPS + 2 * inst.arg, 0)
-                cap_set(mut st, CAP_LOOPS + 2 * inst.arg + 1, inst.upper)
+                let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                cap_set(mut st, r, 0)
+                cap_set(mut st, r + 1, inst.upper)
                 (mut st.frames).push(inst.y)
                 (mut st.frames).push(pos)
                 (mut st.frames).push(st.trail.len)
                 pc = inst.x
                 ok = true
             } else if op == CAP_COPIES_FEWER {
-                let want = st.regs[CAP_LOOPS + 2 * inst.arg + 1]
+                let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                let want = st.regs[r + 1]
                 if want > 0 {
-                    cap_set(mut st, CAP_LOOPS + 2 * inst.arg + 1, want - 1)
+                    cap_set(mut st, r + 1, want - 1)
                     (mut st.frames).push(pc)
                     (mut st.frames).push(pos)
                     (mut st.frames).push(st.trail.len)
@@ -337,18 +404,16 @@ fn cap_walk(
                     ok = true
                 }
             } else if op == CAP_COPIES {
-                pc = if st.regs[CAP_LOOPS + 2 * inst.arg] < st.regs[CAP_LOOPS + 2 * inst.arg + 1] {
-                    inst.x
-                } else {
-                    inst.y
-                }
+                let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                pc = if st.regs[r] < st.regs[r + 1] then inst.x else inst.y
                 ok = true
             } else if op == CAP_COPIES_END {
-                cap_set(mut st, CAP_LOOPS + 2 * inst.arg, st.regs[CAP_LOOPS + 2 * inst.arg] + 1)
+                let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                cap_set(mut st, r, st.regs[r] + 1)
                 pc = inst.x
                 ok = true
             } else if op == CAP_LOOP {
-                let k = st.regs[CAP_LOOPS + 2 * inst.arg]
+                let k = st.regs[CAP_LOOPS + CAP_LOOP_REGS * inst.arg]
                 var leave = k >= inst.lower
                 if !leave && k > 0 {
                     leave = cap_empty(c, re, mut st, bytes, lo, hi, inst.x, inst.z, pos)?
@@ -360,7 +425,12 @@ fn cap_walk(
                         (mut st.frames).push(pos)
                         (mut st.frames).push(mark)
                     }
-                    cap_set(mut st, CAP_LOOPS + 2 * inst.arg + 1, pos)
+                    let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                    cap_set(mut st, r + 1, pos)
+                    if k == 0 { cap_set(mut st, r + 2, st.trail.len) }
+                    let group = c.prog[inst.z].z
+                    if group > 0 { cap_set(mut st, r + 3, st.regs[2 * group]) }
+                    if st.regs[CAP_EMPTY_ANY] != 0 { cap_set(mut st, CAP_EMPTY_ANY, 0) }
                     pc = inst.x
                     ok = true
                 } else if leave {
@@ -368,9 +438,17 @@ fn cap_walk(
                     ok = true
                 }
             } else if op == CAP_LOOP_END {
-                let k = st.regs[CAP_LOOPS + 2 * inst.arg]
-                if pos != st.regs[CAP_LOOPS + 2 * inst.arg + 1] {
-                    cap_set(mut st, CAP_LOOPS + 2 * inst.arg, k + 1)
+                let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                let k = st.regs[r]
+                if pos != st.regs[r + 1] {
+                    if st.regs[CAP_EMPTY_ANY] != 0 {
+                        if inst.lower == 0 && inst.upper < 0 && k > 0 {
+                            cap_give_back(mut st, inst.z, st.regs[r + 3])
+                        } else {
+                            cap_set(mut st, CAP_EMPTY_ANY, 0)
+                        }
+                    }
+                    cap_set(mut st, r, k + 1)
                     pc = inst.x
                     ok = true
                 } else if k == 0 {
@@ -378,7 +456,8 @@ fn cap_walk(
                     // iterations still owed after it must be able to match nothing.
                     let body = c.prog[inst.x].x
                     if inst.lower <= 1 || cap_empty(c, re, mut st, bytes, lo, hi, body, pc, pos)? {
-                        cap_set(mut st, CAP_LOOPS + 2 * inst.arg, 1)
+                        cap_set(mut st, r, 1)
+                        cap_mark_empty(mut st, st.regs[r + 2])
                         pc = inst.y
                         ok = true
                     }
@@ -424,8 +503,8 @@ pub fn sed_captures(
 ) -> List[int] ! CaptureErrors {
     var regs = List[int]()
     var i = 0
-    while i < CAP_LOOPS + 2 * r.captures.loops {
-        (mut regs).push(if i < CAP_LOOPS then -1 else 0)
+    while i < CAP_LOOPS + CAP_LOOP_REGS * r.captures.loops {
+        (mut regs).push(if i < CAP_EMPTY_ANY then -1 else 0)
         i += 1
     }
     var st = CapState { regs: regs, trail: List[int](), frames: List[int](), steps: 0 }
