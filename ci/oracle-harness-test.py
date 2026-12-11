@@ -65,6 +65,25 @@ class Run(unittest.TestCase):
         self.assertEqual(bytes.fromhex(out[0]), b'rc=1\n')
         self.assertEqual(self.entries(out)['f'][3], b'0123456789'.hex())
 
+    def test_stdin_rest_is_what_the_program_left_unread(self):
+        # sh's read takes one line from a pipe and no more
+        out = self.run_case({'argv': ['-c', 'IFS= read -r x; printf "%s" "$x"'], 'stdin': {'text': 'a\nb\nc\n'},
+                             'stdin_rest': True})
+        self.assertEqual(bytes.fromhex(out[0]), b'a')
+        self.assertEqual(len(out), 5, 'a fifth field: the unread bytes')
+        self.assertEqual(bytes.fromhex(out[4]), b'b\nc\n')
+
+    def test_stdin_rest_is_empty_when_the_program_reads_it_all(self):
+        out = self.run_case({'argv': ['-c', 'cat >/dev/null'], 'stdin': {'text': 'a\nb\n'}, 'stdin_rest': True})
+        self.assertEqual(out[4], '')
+
+    def test_a_case_without_stdin_rest_keeps_four_fields(self):
+        self.assertEqual(len(self.run_case({'argv': ['-c', 'cat'], 'stdin': {'text': 'a\n'}})), 4)
+
+    def test_stdin_rest_refuses_more_than_a_pipe_holds(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+            self.run_case({'argv': ['-c', ':'], 'stdin': {'text': 'a' * 16385}, 'stdin_rest': True})
+
     def test_temporary_names_are_masked_in_messages_only(self):
         out = self.run_case({'argv': ['-c', 'echo "sed: couldn\'t open temporary file ./sedAb12Z9: Permission denied" >&2']})
         self.assertEqual(out[1], "sed: couldn't open temporary file ./sedXXXXXX: Permission denied\n")
