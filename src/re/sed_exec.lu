@@ -281,8 +281,31 @@ pub fn sed_search_chosen(
     unsupported
 }
 
+// Whether one compile, with its scratch, rules out any match in the window before a span
+// search, for the first search of a window (from at lo): its prefilter's literal (which every
+// match holds) is absent; or the prefilter cannot tell, the DFA is dense (no anchor or word
+// edge, so one table step a byte) and it reads no match. Anything else is left to the span
+// search, never to the engine's own any-match search, which would read the window again at
+// the span search's own cost.
+fn sed_ruled_out(
+    re: Regex,
+    mut ws: Workspace,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    from: int,
+) -> bool {
+    if from > lo { return false }
+    let filtered = prefilter_result(re, ws, bytes, lo, hi)
+    if filtered < 0 { return true }
+    if filtered > 0 || !ws.dfa.enabled || !ws.dfa.simple { return false }
+    !(dfa_matches(re, mut ws, bytes, lo, hi) else true)
+}
+
 /// The leftmost-longest match at or after `from` in the window lo..hi, its compile chosen by
-/// sed_choose over the same window: what `s` calls for each search of one pattern space.
+/// sed_choose over the same window: what `s` calls for each search of one pattern space. The
+/// first search asks the compile's prefilter and dense DFA before it reads the window for a
+/// span. A window holding every byte value has no compile to ask and is searched as it is.
 pub fn sed_span(
     r: SedRegex,
     mut w: SedWork,
@@ -292,6 +315,13 @@ pub fn sed_span(
     from: int,
     choice: int,
 ) -> Span ! SearchErrors {
+    if choice == 1 && sed_ruled_out(r.by_newline, mut w.by_newline, bytes, lo, hi, from) {
+        return none
+    }
+    if choice == 2 && sed_ruled_out(r.by_nul, mut w.by_nul, bytes, lo, hi, from) { return none }
+    if choice == 3 && sed_ruled_out(w.other, mut w.other_work, bytes, lo, hi, from) {
+        return none
+    }
     sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)?
 }
 
