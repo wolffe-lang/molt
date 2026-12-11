@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""mkmolt — molt as a fully static x86-64 Linux executable, the shape PAX runs.
+
+    tools/mkmolt OUTDIR
+
+The release tier linked through a `cc` that adds `-static` (tools/build --static), BUILT TWICE
+and refused unless both builds have one digest. The binary's own ELF headers must say: 64-bit,
+little-endian, x86-64, ET_EXEC, with neither a PT_INTERP nor a PT_DYNAMIC segment. It must answer
+--version. Then OUTDIR/molt, OUTDIR/molt.stripped (strip -o), OUTDIR/about.txt (its version, the
+stripped size and digest, the libc.a it linked and that file's digest), and last OUTDIR/sums.txt,
+`molt <sha256> <bytes>`: sums.txt exists only when everything above held. An earlier run's files
+are removed first. Exit 1 when refused, 2 on a usage error.
+
+Build in the pinned image (tools/in-container tools/mkmolt OUTDIR), on its baseline glibc. The
+shape of wolffe-lang/scent 48689ec tools/mkscent (from lope's tools/mkstatic and pax's
+tools/mkpelt); own code.
+"""
+import hashlib, pathlib, shutil, struct, subprocess, sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ET_EXEC, ET_DYN, EM_X86_64, PT_DYNAMIC, PT_INTERP = 2, 3, 62, 2, 3
+OUTPUTS = ('sums.txt', 'about.txt', 'molt', 'molt.stripped')
+
+
+class Refused(Exception):
+    pass
+
+
+def digest(path):
+    with open(path, 'rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def build():
+    """One static build: tools/build --static, from a clean target/static."""
+    shutil.rmtree(ROOT / 'target' / 'static', ignore_errors=True)
+    subprocess.run(['tools/build', '--static'], cwd=ROOT, check=True)
+    return ROOT / 'target' / 'static' / 'molt'
+
+
+def version(path):
+    r = subprocess.run([str(path), '--version'], capture_output=True, check=True, timeout=30)
+    return r.stdout.decode('utf-8', 'replace').splitlines()[0] if r.stdout else ''
+
+
+def strip(path, dest):
+    subprocess.run(['strip', '-o', str(dest), str(path)], check=True)
+
+
+def libc():
+    """The libc.a the link took, as `cc -print-file-name` names it, and its digest."""
+    path = subprocess.run(['cc', '-print-file-name=libc.a'], capture_output=True, text=True, check=True).stdout.strip()
+    return path, digest(path)
+
+
+def static_elf(path):
+    """What keeps the file from being a static x86-64 ELF executable, read from its own headers."""
+    data = path.read_bytes()
+    if data[:4] != b'\x7fELF' or len(data) < 64:
+        return ['not an ELF file']
+    problems = []
+    if data[4] != 2:
+        problems.append('not a 64-bit ELF (class %d)' % data[4])
+    if data[5] != 1:
+        problems.append('not little-endian (data %d)' % data[5])
+    if problems:
+        return problems
+    e_type, machine = struct.unpack_from('<HH', data, 16)
+    phoff, = struct.unpack_from('<Q', data, 32)
+    phentsize, phnum = struct.unpack_from('<HH', data, 54)
+    if e_type != ET_EXEC:
+        problems.append('%s, not ET_EXEC' % {ET_DYN: 'ET_DYN'}.get(e_type, 'type %d' % e_type))
+    if machine != EM_X86_64:
+        problems.append('machine %d, not x86-64 (%d)' % (machine, EM_X86_64))
+    if phentsize < 4 or phoff + phnum * phentsize > len(data):
+        return problems + ['its program headers run past its end']
+    kinds = {struct.unpack_from('<I', data, phoff + i * phentsize)[0] for i in range(phnum)}
+    if PT_INTERP in kinds:
+        problems.append('a PT_INTERP (not static)')
+    if PT_DYNAMIC in kinds:
+        problems.append('a PT_DYNAMIC (not static)')
+    return problems
+
+
+def make(out):
+    for name in OUTPUTS:
+        (out / name).unlink(missing_ok=True)
+    try:
+        first = digest(build())
+        built = build()
+        second = digest(built)
+    except subprocess.CalledProcessError as e:
+        raise Refused('%s exited %d' % (' '.join(e.cmd), e.returncode))
+    if first != second:
+        raise Refused('two builds differ: %s, then %s' % (first, second))
+    binary = out / 'molt'
+    shutil.copyfile(built, binary)
+    binary.chmod(0o755)
+    problems = static_elf(binary)
+    if problems:
+        binary.unlink()
+        raise Refused('%s is not a static x86-64 executable: %s' % (binary, '; '.join(problems)))
+    try:
+        said = version(binary)
+        strip(binary, out / 'molt.stripped')
+        libc_path, libc_sha = libc()
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+        raise Refused(str(e))
+    size = binary.stat().st_size
+    about = ['version: %s' % said,
+             'built twice, one digest: %s, %d bytes' % (second, size),
+             'stripped: %d bytes, sha256 %s' % ((out / 'molt.stripped').stat().st_size, digest(out / 'molt.stripped')),
+             'linked against: %s sha256 %s' % (libc_path, libc_sha)]
+    (out / 'about.txt').write_text('\n'.join(about) + '\n')
+    sums = 'molt %s %d\n' % (second, size)
+    (out / 'sums.txt').write_text(sums)
+    print(sums + '\n'.join(about), flush=True)
+
+
+def main(argv):
+    if len(argv) != 2:
+        print('usage: tools/mkmolt OUTDIR', file=sys.stderr)
+        return 2
+    out = ROOT / argv[1]
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        make(out)
+    except Refused as e:
+        print('mkmolt: REFUSED: %s' % e, file=sys.stderr, flush=True)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
