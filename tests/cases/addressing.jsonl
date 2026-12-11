@@ -7,3 +7,40 @@
 {"name":"addressing-zero-alone","argv":["0p"],"stdin":{"text":"1\n"},"section":"addressing"}
 {"name":"addressing-bang","argv":["-n","1!p"],"stdin":{"text":"1\n2\n"},"section":"addressing"}
 {"name":"addressing-bang-space","argv":["-n","1 ! p"],"stdin":{"text":"1\n2\n"},"section":"addressing"}
+{"name":"addressing-s-range-per-file","argv":["-s","-n","2,/x/p","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"1\n2\n3\n"},"f2":{"text":"a\n2\nc\n"}},"section":"addressing"}
+{"name":"addressing-s-line-range-per-file","argv":["-s","-n","2,4p","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"1\n2\n3\n"},"f2":{"text":"a\n2\nc\n"}},"section":"addressing"}
+{"name":"addressing-s-zero-re-per-file","argv":["-s","-n","0,/2/p","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"1\n2\n3\n"},"f2":{"text":"a\n2\nc\n"}},"section":"addressing"}
+{"name":"addressing-s-plus-per-file","argv":["-s","-n","/2/,+5p","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"1\n2\n3\n"},"f2":{"text":"a\n2\nc\n"}},"section":"addressing"}
+{"name":"addressing-i-range-per-file","argv":["-i","2,/x/s/$/!/","f1","f2"],"stdin":{"text":""},"files":{"f1":{"text":"1\n2\n3\n"},"f2":{"text":"a\n2\nc\n"}},"tree":true,"section":"addressing"}
+{"name":"addressing-tilde-on-multiple","argv":["-n","4,~4p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-tilde-one","argv":["-n","2,~1p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-tilde-zero","argv":["-n","2,~0p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-tilde-no-number","argv":["-n","1,~p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-plus-zero","argv":["-n","2,+0p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-plus-no-number","argv":["-n","1,+p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-step-no-step","argv":["-n","1~p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-step-first-past","argv":["-n","5~2p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-step-as-end","argv":["-n","2,0~4p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-step-as-end-later","argv":["-n","6,3~2p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-step-zero-as-end","argv":["-n","2,5~0p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-step-zero-as-end-before","argv":["-n","2,1~0p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-step-start-range","argv":["-n","0~4,5p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-plus-regex-restart","argv":["-n","/x/,+1p"],"stdin":{"text":"x\na\nx\nb\nc\nx\n"},"section":"addressing"}
+{"name":"addressing-plus-regex-inside","argv":["-n","/x/,+1p"],"stdin":{"text":"x\nx\na\nb\nx\n"},"section":"addressing"}
+{"name":"addressing-tilde-regex","argv":["-n","/a/,~3p"],"stdin":{"text":"a\nb\nc\na\nd\ne\nf\ng\n"},"section":"addressing"}
+{"name":"addressing-plus-first","argv":["+1p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-tilde-first","argv":["~1p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-zero-step-zero","argv":["0~0p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-zero-plus","argv":["0,+1p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-zero-tilde","argv":["0,~2p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-zero-last","argv":["0,$p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-zero-re-first-line","argv":["-n","0,/1/p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-one-re-first-line","argv":["-n","1,/1/p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-zero-re-bang","argv":["-n","0,/3/!p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n"},"section":"addressing"}
+{"name":"addressing-zero-empty-re","argv":["-n","0,//p"],"stdin":{"text":"a\nb\n"},"section":"addressing"}
+{"name":"addressing-zero-empty-re-reuse","argv":["-n","/b/p;0,//p"],"stdin":{"text":"a\nb\n"},"section":"addressing"}
+{"name":"addressing-c-plus","argv":["2,+1c X"],"stdin":{"text":"1\n2\n3\n4\n5\n"},"section":"addressing"}
+{"name":"addressing-c-zero-re","argv":["0,/2/c X"],"stdin":{"text":"1\n2\n3\n4\n"},"section":"addressing"}
+{"name":"addressing-c-tilde-eof","argv":["3,~4c X"],"stdin":{"text":"1\n2\n3\n"},"section":"addressing"}
+{"name":"addressing-step-as-end-on-start","argv":["-n","3,1~2p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n9\n"},"section":"addressing"}
+{"name":"addressing-step-as-end-regex-start","argv":["-n","/3/,1~2p"],"stdin":{"text":"1\n2\n3\n4\n5\n6\n7\n8\n9\n3\n"},"section":"addressing"}
