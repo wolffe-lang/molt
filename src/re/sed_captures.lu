@@ -41,7 +41,8 @@
 // - any other repeat is that many copies of its operand in order, each
 //   optional one present when it can be, even empty; with no minimum (X{0,n},
 //   n >= 2) the most copies come first, then fewer, each count in priority
-//   order.
+//   order. In a copied alternation with a positive minimum, the first two
+//   optional copies can keep earlier captures across empty copies.
 // The program is compiled from the carried parser's tree, never from the
 // carried compiler's program, so no carried byte changes.
 
@@ -377,7 +378,10 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
             let fewer = cap_emit(mut c, CAP_COPIES_FEWER, head, 0, j, 0, 0)
             return cap_emit(mut c, CAP_COPIES_INIT, head, fewer, j, 0, node.upper)
         }
-        // Copy k (from 0) of upper; copies past the first run with the flag set.
+        // Copy k (from 1) of upper; copies past the first run with the flag set.
+        // In ((a*)|b){2,4} on ab, the b skips over empty copies of (a*).
+        // A fixed repeat, or a third optional copy, leaves the empty group.
+        let retain = !nested && !p.has_ref && p.nodes[cap_ungroup(p, node.a)].op == ALT_NODE
         let j = c.loops
         c.loops += 1
         var at = next
@@ -388,6 +392,10 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
                 let off = cap_emit(mut c, CAP_LATER_OFF, at, 0, j, 0, 0)
                 let body = cap_node(mut c, p, node.a, off, true)
                 one = cap_emit(mut c, CAP_LATER_ON, body, 0, j, 0, 0)
+                if retain && node.upper > node.lower && k <= node.lower + 2 {
+                    c.prog[one].z = 1
+                    if k > node.lower { c.prog[off].z = 1 }
+                }
             } else {
                 one = cap_node(mut c, p, node.a, at, true)
             }
@@ -473,6 +481,26 @@ fn cap_restore(mut st: CapState, mark: int) {
     while i < CAP_SLOT_TOP {
         if st.regs[i] != before[i] { cap_set(mut st, i, before[i]) }
         i += 1
+    }
+}
+
+// An optional copy consumed after empty copies. Keep what this copy set,
+// but give back the empty copies' changes to earlier nonempty submatches.
+fn cap_skip_empty_copies(mut st: CapState, first: int, current: int) {
+    var before = cap_before(st, first, 20)
+    var t = current
+    while t < st.trail.len {
+        let index = st.trail[t]
+        if index < 20 { before[index] = -1 }
+        t += 2
+    }
+    var i = 2
+    while i < 20 {
+        if before[i] >= 0 && before[i] < before[i + 1] && st.regs[i] == st.regs[i + 1] {
+            cap_set(mut st, i, before[i])
+            cap_set(mut st, i + 1, before[i + 1])
+        }
+        i += 2
     }
 }
 
@@ -741,12 +769,25 @@ fn cap_walk(
                 ok = true
             } else if op == CAP_LATER_ON {
                 let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                if inst.z == 1 {
+                    // Position and trail marks of the first copy here and the
+                    // current one. A consuming copy starts a new run next time.
+                    let mark = st.trail.len
+                    if st.regs[r + 1] != pos || st.regs[r + 2] == 0 {
+                        cap_set(mut st, r + 1, pos)
+                        cap_set(mut st, r + 2, mark)
+                    }
+                    cap_set(mut st, r + 3, mark)
+                }
                 cap_set(mut st, r, st.regs[CAP_LATER])
                 if st.regs[CAP_LATER] != 1 { cap_set(mut st, CAP_LATER, 1) }
                 pc = inst.x
                 ok = true
             } else if op == CAP_LATER_OFF {
                 let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
+                if inst.z == 1 && pos > st.regs[r + 1] && st.regs[r + 2] < st.regs[r + 3] {
+                    cap_skip_empty_copies(mut st, st.regs[r + 2], st.regs[r + 3])
+                }
                 if st.regs[CAP_LATER] != st.regs[r] { cap_set(mut st, CAP_LATER, st.regs[r]) }
                 pc = inst.x
                 ok = true
