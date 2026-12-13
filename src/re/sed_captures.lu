@@ -22,7 +22,8 @@
 //   with the groups as that iteration found them (the last exit is then not
 //   taken), unless it is the side that ended the iteration before and that
 //   one was past the minimum. A first side made of a zero-minimum capped
-//   repeat can end it again;
+//   repeat can end it again. If that directly ends a consuming iteration of
+//   an enclosing loop, try that loop's exit as soon as its minimum is met;
 // - inside a copy past the first of a repeat (copies k >= 1 of {n} and
 //   {m,n}, iterations k >= 1 of a loop with a minimum), that empty side keeps
 //   its groups, and a loop's last exit after an iteration, where the loop has
@@ -496,6 +497,15 @@ fn cap_extra(
     }
 }
 
+// The enclosing loop tail reached directly, past group closes only. No
+// intervening instruction can consume, fail or resume another path.
+fn cap_enclosing_tail(c: SedCaptures, next: int) -> int {
+    var at = next
+    while c.prog[at].op == CAP_CLOSE { at = c.prog[at].x }
+    if c.prog[at].op == CAP_LOOP_END { return at }
+    -1
+}
+
 // The first path in priority order from (pc, pos) to (target, target_pos).
 // It consumes no byte when consume is false. On success the registers hold
 // that path's values; on failure they are as they were.
@@ -517,6 +527,8 @@ fn cap_walk(
     var pc = start_pc
     var pos = start_pos
     var found = false
+    // A capped exit may give an enclosing tail priority on this path only.
+    var early_tail = -1
     while true {
         st.steps += 1
         if st.steps > CAP_STEPS { return steps }
@@ -710,6 +722,8 @@ fn cap_walk(
             } else if op == CAP_LOOP_END {
                 let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
                 let k = st.regs[r]
+                let nested_exit = pc == early_tail
+                early_tail = -1
                 var go = true
                 if inst.v != 0 {
                     // A side's path: in the first pass, count it, and at the side's
@@ -727,10 +741,11 @@ fn cap_walk(
                             // A capped first side can end the loop even when it
                             // ended the preceding iteration past the minimum.
                             let capped_first = inst.v == CAP_CAPPED_FIRST && side == 0
-                            let again = st.regs[r + 7] == side &&
-                                k - 1 >= inst.lower &&
-                                !capped_first
-                            if k > 0 && k >= inst.lower && st.slots[row + 6] == 0 && !again {
+                            let again = st.regs[r + 7] == side && k - 1 >= inst.lower
+                            if k > 0 &&
+                                k >= inst.lower &&
+                                st.slots[row + 6] == 0 &&
+                                (!again || capped_first) {
                                 // An iteration past the first and the minimum whose
                                 // side matched empty ends the loop here, once, with
                                 // the groups as the iteration found them.
@@ -746,6 +761,7 @@ fn cap_walk(
                                 } else {
                                     cap_restore(mut st, st.slots[row + 8])
                                 }
+                                if again { early_tail = cap_enclosing_tail(c, inst.y) }
                                 pc = inst.y
                                 ok = true
                                 go = false
@@ -771,7 +787,13 @@ fn cap_walk(
                     if inst.v != 0 && st.regs[r + 7] != st.regs[r + 6] {
                         cap_set(mut st, r + 7, st.regs[r + 6])
                     }
-                    pc = inst.x
+                    if nested_exit && inst.v == 0 && k + 1 >= inst.lower {
+                        cap_push(mut st, inst.x, pos)
+                        pc = inst.y
+                        early_tail = cap_enclosing_tail(c, pc)
+                    } else {
+                        pc = inst.x
+                    }
                     ok = true
                 } else if go && k == 0 {
                     // An empty first iteration is taken and ends the loop; the
