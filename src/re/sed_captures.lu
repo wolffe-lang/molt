@@ -88,7 +88,7 @@ const CAP_DIRECT_ENCLOSURE: int = -1
 // CAP_LOOP_END mode on both the {1,2} and the plus surrounding it.
 const CAP_PAIR_EXIT: int = -2
 
-// CAP_LOOP_END mode for an empty iteration enclosing an optional capture.
+// CAP_LOOP_END mode and empty-group flag for an optional capture inside a loop.
 const CAP_EXTEND: int = -3
 
 /// The walk gives up past this many steps (the message names the bound).
@@ -106,7 +106,7 @@ const CAP_OPENS: int = 20
 
 // Set where a loop's empty first iteration ends it, cleared where any loop
 // iteration starts or ends: whether that iteration changed a group, then for
-// \1-\9 whether it changed and the start and end it had before.
+// \1-\9 whether it changed (1 or CAP_EXTEND) and its previous start and end.
 const CAP_EMPTY_ANY: int = 30
 
 const CAP_EMPTY_OLD: int = 31
@@ -335,13 +335,16 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
             if enclosed.op == REPEAT_NODE {
                 c.prog[tail].v = CAP_DIRECT_ENCLOSURE
                 // In ((b*){0,2})+ an empty (b*) can give back its group
-                // before the enclosing group closes. Not with fixed copies,
-                // or with b{0,2} where there is no inner group to give back.
+                // before the enclosing group closes. Require one enclosing
+                // group, a variable repeat and a captured byte star. Fixed
+                // copies, a capped byte and extra wrappers differ.
                 if !p.has_ref &&
                     c.prog[tail].z > 0 &&
+                    p.nodes[inner].op == REPEAT_NODE &&
                     enclosed.lower != enclosed.upper &&
                     p.nodes[enclosed.a].op == GROUP_NODE &&
-                    cap_optional_byte(p, enclosed.a) {
+                    cap_optional_byte(p, enclosed.a) &&
+                    p.nodes[cap_ungroup(p, enclosed.a)].upper < 0 {
                     c.prog[tail].v = CAP_EXTEND
                 }
             }
@@ -475,7 +478,7 @@ fn cap_restore(mut st: CapState, mark: int) {
 
 // A loop's empty first iteration ends it: note which of \1-\9 that iteration
 // changed, with the values to restore if a star gives that iteration back.
-// For the enclosing group alone, restore its old start with the new end.
+// Flag a group whose start alone the star may need to restore.
 fn cap_mark_empty(mut st: CapState, mark: int, extend: int) {
     let before = cap_before(st, mark, 20)
     var any = 0
@@ -483,12 +486,12 @@ fn cap_mark_empty(mut st: CapState, mark: int, extend: int) {
     while g <= 9 {
         let e = CAP_EMPTY_OLD + 3 * (g - 1)
         let changed = before[2 * g] != st.regs[2 * g] || before[2 * g + 1] != st.regs[2 * g + 1]
-        let flag = if changed then 1 else 0
+        var flag = if changed then 1 else 0
+        if changed && g == extend && before[2 * g] >= 0 { flag = CAP_EXTEND }
         if st.regs[e] != flag { cap_set(mut st, e, flag) }
         if changed {
             cap_set(mut st, e + 1, before[2 * g])
-            let keep_end = g == extend && before[2 * g] >= 0
-            cap_set(mut st, e + 2, if keep_end then st.regs[2 * g + 1] else before[2 * g + 1])
+            cap_set(mut st, e + 2, before[2 * g + 1])
             any = 1
         }
         g += 1
@@ -505,7 +508,12 @@ fn cap_give_back(mut st: CapState, group: int, start: int) {
         let e = CAP_EMPTY_OLD + 3 * (g - 1)
         if st.regs[e] != 0 {
             cap_set(mut st, 2 * g, st.regs[e + 1])
-            cap_set(mut st, 2 * g + 1, st.regs[e + 2])
+            // In (a?((b*){0,2})+)* on ba, group 2 closes after the a,
+            // yielding ba instead of b. Only the star's first subgroup:
+            // a capture in the prefix changes the outer group as well.
+            if st.regs[e] != CAP_EXTEND || group == 0 || g != group + 1 {
+                cap_set(mut st, 2 * g + 1, st.regs[e + 2])
+            }
         }
         g += 1
     }
