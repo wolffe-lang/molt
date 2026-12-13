@@ -102,6 +102,14 @@ follows:
   first iteration owed to a minimum lets the later iterations run.
   `notes/first-light.md` states each with an example, and the rows in
   `tests/cases/nested-repeat.jsonl` pin them.
+- In `((a?|b){1,2})+`, an empty `a?` ends the `{1,2}` rather than letting
+  `b` take its second place. On `b`, the next pair takes `b` and ends
+  empty, giving `[b][]` for `[\1][\2]`. An empty pair can end the `+` too:
+  `((a?|b){1,2})+(b*)` on `aab` gives `[aa][a][b]`. This rule applies
+  when the pair is the whole operand of an outermost `+` and the first
+  alternative is a capped byte repeat with no minimum, or a choice like
+  `(a?|a)+` with the same literal on both sides. It excludes patterns
+  with backreferences.
 
 So `s/(a|ab)(c|bcd)(d*)/[\1][\2][\3]/` under `-E` gives `[a][bcd][]` on
 `abcd`, where POSIX's rule would give `[ab][c][d]`. The rows in
