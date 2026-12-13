@@ -272,8 +272,8 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
                 }
                 // For a sequence, only an outermost star or plus, or a star
                 // that is itself the whole operand of an enclosing loop.
-                let prefix = (!nested && node.lower <= 1) ||
-                    (node.lower == 0 && cap_enclosing_tail(c, next) >= 0)
+                let prefix = !nested && node.lower <= 1 ||
+                    node.lower == 0 && cap_enclosing_tail(c, next) >= 0
                 if !p.has_ref && cap_zero_minimum_capped(p, first, prefix) {
                     c.prog[tail].v = CAP_CAPPED_FIRST
                 }
