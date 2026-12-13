@@ -90,11 +90,14 @@ follows:
   first side with no minimum (such as `a?` or `a{0,2}`) can end it again
   where an uncapped side cannot. The cap can also lead a sequence of
   zero-minimum byte repeats: `(b?b*|a)*a*` on `ba` keeps `b` in `\1`,
-  while `(b*b?|a)*a*` keeps `a`. molt applies this sequence rule to `*`
-  and `+` outside another repeat and to `*` as the whole operand of an
-  enclosing loop, in patterns without backreferences. If a capped exit
-  directly finishes a consuming iteration of an enclosing loop, its exit
-  is tried first once its minimum is met. Inside a copy past the first,
+  while `(b*b?|a)*a*` keeps `a`. A first side with an empty branch of its
+  own can also end the loop again. In `(|b|a)*a*` on `ba`, the first side
+  is `(|b)`: after `b` its empty branch lets `a*` take the `a`, leaving
+  `b` in `\1`. molt applies these sequence and branch rules to `*` and `+`
+  outside another repeat and to `*` as the whole operand of an enclosing
+  loop, in patterns without backreferences. If such an exit directly
+  finishes a consuming iteration of an enclosing loop, that loop tries
+  its exit first once its minimum is met. Inside a copy past the first,
   a loop records one more, empty iteration where it ends; and an empty
   first iteration owed to a minimum lets the later iterations run.
   `notes/first-light.md` states each with an example, and the rows in
