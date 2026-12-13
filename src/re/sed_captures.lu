@@ -345,7 +345,7 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
                     p.nodes[enclosed.a].op == GROUP_NODE &&
                     cap_optional_byte(p, enclosed.a) &&
                     p.nodes[cap_ungroup(p, enclosed.a)].upper < 0 {
-                    c.prog[tail].v = CAP_EXTEND
+                    c.prog[tail].v = CAP_DIRECT_ENCLOSURE
                 }
             }
             let body = cap_node(mut c, p, node.a, tail, true)
