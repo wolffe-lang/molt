@@ -75,6 +75,9 @@ const CAP_LATER_OFF: int = 46
 // CAP_LOOP_END's alternation mode when its first side has a finite cap.
 const CAP_CAPPED_FIRST: int = 2
 
+// CAP_LOOP_END mode when its entire operand is a repeat, apart from groups.
+const CAP_DIRECT_ENCLOSURE: int = -1
+
 /// The walk gives up past this many steps (the message names the bound).
 pub const CAP_STEPS: int = 20000000
 
@@ -178,10 +181,14 @@ fn cap_nothing(p: Parser, n: int) -> bool {
 }
 
 // Strip only group boundaries, not concatenations or alternations.
-fn cap_zero_minimum_capped(p: Parser, n: int) -> bool {
+fn cap_ungroup(p: Parser, n: int) -> int {
     var at = n
     while p.nodes[at].op == GROUP_NODE { at = p.nodes[at].a }
-    let node = copy p.nodes[at]
+    at
+}
+
+fn cap_zero_minimum_capped(p: Parser, n: int) -> bool {
+    let node = copy p.nodes[cap_ungroup(p, n)]
     node.op == REPEAT_NODE && node.lower == 0 && node.upper > 0
 }
 
@@ -262,6 +269,9 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
                 c.prog[head].x = body
                 c.prog[head].z = tail
                 return cap_emit(mut c, CAP_LOOP_INIT, head, 0, j, 0, 0)
+            }
+            if p.nodes[cap_ungroup(p, node.a)].op == REPEAT_NODE {
+                c.prog[tail].v = CAP_DIRECT_ENCLOSURE
             }
             let body = cap_node(mut c, p, node.a, tail)
             c.prog[head].x = body
@@ -502,7 +512,7 @@ fn cap_extra(
 fn cap_enclosing_tail(c: SedCaptures, next: int) -> int {
     var at = next
     while c.prog[at].op == CAP_CLOSE { at = c.prog[at].x }
-    if c.prog[at].op == CAP_LOOP_END { return at }
+    if c.prog[at].op == CAP_LOOP_END && c.prog[at].v == CAP_DIRECT_ENCLOSURE { return at }
     -1
 }
 
@@ -725,7 +735,7 @@ fn cap_walk(
                 let nested_exit = pc == early_tail
                 early_tail = -1
                 var go = true
-                if inst.v != 0 {
+                if inst.v > 0 {
                     // A side's path: in the first pass, count it, and at the side's
                     // first empty path cut the rest (its replay walks them later);
                     // in a replay, pass the paths the first pass already gave.
@@ -784,10 +794,10 @@ fn cap_walk(
                         }
                     }
                     cap_set(mut st, r, k + 1)
-                    if inst.v != 0 && st.regs[r + 7] != st.regs[r + 6] {
+                    if inst.v > 0 && st.regs[r + 7] != st.regs[r + 6] {
                         cap_set(mut st, r + 7, st.regs[r + 6])
                     }
-                    if nested_exit && inst.v == 0 && k + 1 >= inst.lower {
+                    if nested_exit && k + 1 >= inst.lower {
                         cap_push(mut st, inst.x, pos)
                         pc = inst.y
                         early_tail = cap_enclosing_tail(c, pc)
@@ -806,7 +816,7 @@ fn cap_walk(
                             // Owed to the minimum: after this exit, the later
                             // iterations still run from here.
                             if st.regs[CAP_EMPTY_ANY] != 0 { cap_set(mut st, CAP_EMPTY_ANY, 0) }
-                            if inst.v != 0 && st.regs[r + 7] != st.regs[r + 6] {
+                            if inst.v > 0 && st.regs[r + 7] != st.regs[r + 6] {
                                 cap_set(mut st, r + 7, st.regs[r + 6])
                             }
                             cap_push(mut st, inst.x, pos)
