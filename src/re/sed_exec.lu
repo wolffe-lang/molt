@@ -329,7 +329,7 @@ pub fn sed_span(
     // span. Do not discard its position and walk the byte VM to recover it.
     // literal_span skips empty matches, so a mere required substring (or a
     // union with an empty branch) is not enough.
-    if choice == 1 && r.literal && w.by_newline.prefilters && !w.by_newline.literal_scan {
+    if choice == 4 && r.literal && w.by_newline.prefilters && !w.by_newline.literal_scan {
         let hit = literal_span(r.by_newline, bytes, lo, hi, from) else |e| match e {
             none => { return none },
             fallback => { return sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)? },
