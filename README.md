@@ -88,11 +88,15 @@ follows:
   side's paths after its first empty one wait for the other side's, and a
   later iteration whose side matches empty ends the loop there. A capped
   first side with no minimum (such as `a?` or `a{0,2}`) can end it again
-  where an uncapped side cannot. If that directly finishes a consuming
-  iteration of an enclosing loop, its exit is tried first once its minimum
-  is met. Inside a copy past the first, a loop records one more, empty
-  iteration where it ends; and an empty first iteration owed to a minimum
-  lets the later iterations run.
+  where an uncapped side cannot. The cap can also lead a sequence of
+  zero-minimum byte repeats: `(b?b*|a)*a*` on `ba` keeps `b` in `\1`,
+  while `(b*b?|a)*a*` keeps `a`. molt applies this sequence rule to `*`
+  and `+` outside another repeat and to `*` as the whole operand of an
+  enclosing loop, in patterns without backreferences. If a capped exit
+  directly finishes a consuming iteration of an enclosing loop, its exit
+  is tried first once its minimum is met. Inside a copy past the first,
+  a loop records one more, empty iteration where it ends; and an empty
+  first iteration owed to a minimum lets the later iterations run.
   `notes/first-light.md` states each with an example, and the rows in
   `tests/cases/nested-repeat.jsonl` pin them.
 
