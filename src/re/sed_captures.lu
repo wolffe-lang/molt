@@ -342,7 +342,7 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
                 let pair = c.prog[init].x
                 let end = c.prog[pair].z
                 c.prog[end].v = CAP_PAIR_EXIT
-                c.prog[tail].v = CAP_PAIR_EXIT
+                c.prog[tail].v = CAP_DIRECT_ENCLOSURE
             }
             c.prog[head].x = body
             c.prog[head].z = tail
