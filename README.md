@@ -86,9 +86,13 @@ follows:
   minimum take the most copies first; a `*` iteration gives back what an
   inner loop's empty first iteration set; in a loop over an alternation, a
   side's paths after its first empty one wait for the other side's, and a
-  later iteration whose side matches empty ends the loop there; inside a copy
-  past the first, a loop records one more, empty iteration where it ends; and
-  an empty first iteration owed to a minimum lets the later iterations run.
+  later iteration whose side matches empty ends the loop there. A capped
+  first side with no minimum (such as `a?` or `a{0,2}`) can end it again
+  where an uncapped side cannot. If that directly finishes a consuming
+  iteration of an enclosing loop, its exit is tried first once its minimum
+  is met. Inside a copy past the first, a loop records one more, empty
+  iteration where it ends; and an empty first iteration owed to a minimum
+  lets the later iterations run.
   `notes/first-light.md` states each with an example, and the rows in
   `tests/cases/nested-repeat.jsonl` pin them.
 
@@ -206,10 +210,9 @@ bytes of both programs on its rows.
   `s/((a*|())+|bb{1,2}|a.){2,4}/[\1][\2][\3]<&>/` under `-E` on `aab`, where
   GNU sed gives `[ab][a][]<aab>` and molt `[ab][][]<aab>`; and
   `s/(a?((b*){0,2})+|a*)*/[\1][\2][\3]<&>/` under `-E` on `ba`, where GNU sed
-  gives `[ba][ba][]<ba>` and molt `[ba][b][]<ba>`. In the capture corpus, 28 of
-  its 39,440 lines differ this way, in 9 of its 2,500 patterns; on five fresh
-  seeded corpora of 250 patterns each, 0 to 6 of about 3,950 lines. The
-  corpus generator stays in the tree (`tools/m1-cases` writes
+  gives `[ba][ba][]<ba>` and molt `[ba][b][]<ba>`. Other nested-repeat
+  differences remain in the seeded capture corpus. The generator stays in
+  the tree (`tools/m1-cases` writes
   `tests/corpus/m1-captures.jsonl`), but its output is not gated until the
   model covers these cases; `tools/oracle --field --cases tests/corpus`
   compares it.

@@ -108,10 +108,18 @@ without it.
     first, and then the later iterations still run from the same place:
     `((a*|b)+){1,2}` on `b` gives an empty `\2`.
 
-On the corpus these leave 28 of 39,440 lines in 9 of 2,500 patterns (78
-before them), and on five fresh seeded corpora 0 to 6 lines of about 3,950.
-Those lines are the published difference below; two of them are rows, and the
-two earlier witnesses agree now.
+On the corpus those rules left 28 of 39,440 lines in 9 of 2,500 patterns
+(78 before them), and on five fresh seeded corpora 0 to 6 lines of about
+3,950. Two of those remaining differences are the reviewed rows named below.
+
+A first side consisting of a capped repeat with no minimum can end an
+unbounded loop again. In `(a{0,2}|b)*b*` on `aaabb`, the last `a` stays in
+`\1` and `b*` takes both `b`s. With `(a*|b)*b*` on `ab`, by contrast, `\1`
+is `b`; with `(a?|b)*b*` it is `a`. If the capped side's exit directly
+finishes a consuming iteration of another loop, that loop tries its exit
+first once its minimum is met. In `((a?|b{0,2})*)+(.+)` on `abba`, both
+outer groups keep `a` and the last group takes `bba`. If the exit cannot
+finish the whole match, the walk still tries the remaining paths.
 
 ## The empty-match rule
 
