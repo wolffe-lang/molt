@@ -21,9 +21,10 @@
 //   a side's first empty path ends the loop there, once, ahead of the rest,
 //   with the groups as that iteration found them (the last exit is then not
 //   taken), unless it is the side that ended the iteration before and that
-//   one was past the minimum. A first side made of a zero-minimum capped
-//   repeat can end it again. If that directly ends a consuming iteration of
-//   an enclosing loop, try that loop's exit as soon as its minimum is met;
+//   one was past the minimum. A zero-minimum capped repeat can end it again,
+//   alone or leading a sequence of zero-minimum byte repeats. If that directly
+//   ends a consuming iteration of an enclosing loop, try that loop's exit as
+//   soon as its minimum is met;
 // - inside a copy past the first of a repeat (copies k >= 1 of {n} and
 //   {m,n}, iterations k >= 1 of a loop with a minimum), that empty side keeps
 //   its groups, and a loop's last exit after an iteration, where the loop has
@@ -72,7 +73,7 @@ const CAP_LATER_ON: int = 45
 
 const CAP_LATER_OFF: int = 46
 
-// CAP_LOOP_END's alternation mode when its first side has a finite cap.
+// CAP_LOOP_END's alternation mode when a finite cap leads the first side.
 const CAP_CAPPED_FIRST: int = 2
 
 // CAP_LOOP_END mode when its entire operand is a repeat, apart from groups.
@@ -187,8 +188,26 @@ fn cap_ungroup(p: Parser, n: int) -> int {
     at
 }
 
-fn cap_zero_minimum_capped(p: Parser, n: int) -> bool {
+fn cap_optional_byte(p: Parser, n: int) -> bool {
     let node = copy p.nodes[cap_ungroup(p, n)]
+    if node.op != REPEAT_NODE || node.lower != 0 || node.upper == 0 { return false }
+    let op = p.nodes[cap_ungroup(p, node.a)].op
+    op == CHAR || op == CLASS || op == ANY
+}
+
+// A single capped repeat, or one leading a sequence of optional byte
+// repeats. In x?b* the cap on x? counts even when b* consumed the bytes;
+// in b*b? the trailing cap does not. Concatenations nest to the left.
+fn cap_zero_minimum_capped(p: Parser, n: int) -> bool {
+    var at = cap_ungroup(p, n)
+    if p.nodes[at].op == CAT_NODE {
+        while p.nodes[at].op == CAT_NODE {
+            if !cap_optional_byte(p, p.nodes[at].b) { return false }
+            at = cap_ungroup(p, p.nodes[at].a)
+        }
+        if !cap_optional_byte(p, at) { return false }
+    }
+    let node = copy p.nodes[at]
     node.op == REPEAT_NODE && node.lower == 0 && node.upper > 0
 }
 
