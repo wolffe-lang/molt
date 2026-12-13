@@ -158,3 +158,12 @@ fn test_star_extends_empty_enclosure() {
     assert(cap_group("(a?((b*)?)+)*", true, "ba", 3) == "0,1", "give back the innermost group")
     assert(cap_group("(a?((b*){{2}})+)*", true, "ba", 2) == "0,1", "no optional copy")
 }
+
+fn test_optional_copy_keeps_capture() {
+    let pattern = "((a*)|b){{2,4}}"
+    assert(cap_group(pattern, true, "ab", 2) == "0,1", "the last b keeps the first a")
+    assert(cap_group(pattern, true, "aabb", 2) == "0,2", "the first optional b keeps aa")
+    assert(cap_group(pattern, true, "aa", 2) == "2,2", "the last copy ends empty")
+    assert(cap_group("((a*)|b){{3}}", true, "ab", 2) == "1,1", "the middle copy is required")
+    assert(cap_group("((a*)|b){{1,4}}", true, "ab", 2) == "1,1", "a third optional copy")
+}
