@@ -102,6 +102,13 @@ follows:
   first iteration owed to a minimum lets the later iterations run.
   `notes/first-light.md` states each with an example, and the rows in
   `tests/cases/nested-repeat.jsonl` pin them.
+- When `*` gives back the groups set by an empty iteration, its first
+  subgroup can keep its earlier start but take the new end. In
+  `(a?((b*){0,2})+|a*)*` on `ba`, `\2` starts before `b` and closes after
+  `a`: `[\1][\2][\3]` gives `[ba][ba][]`. Here the loop's group directly
+  encloses a variable number of copies of a captured byte star. With
+  exactly two copies, `(a?((b*){2})+)*` gives `[ba][b][]` instead. This
+  rule does not apply to patterns with backreferences.
 - In `((a?|b){1,2})+`, an empty `a?` ends the `{1,2}` rather than letting
   `b` take its second place. On `b`, the next pair takes `b` and ends
   empty, giving `[b][]` for `[\1][\2]`. An empty pair can end the `+` too:
@@ -221,11 +228,9 @@ bytes of both programs on its rows.
   `option-sandbox-refused`, `option-symlink-follow`, `option-b-refused`).
 - `nested-repeat-submatches`: for a repeat nested inside another repeat, what
   `\1` to `\9` hold can, in rare cases, differ from GNU sed's choice. The whole
-  match is the same; only the submatches move. Two rows witness it:
-  `s/((a*|())+|bb{1,2}|a.){2,4}/[\1][\2][\3]<&>/` under `-E` on `aab`, where
-  GNU sed gives `[ab][a][]<aab>` and molt `[ab][][]<aab>`; and
-  `s/(a?((b*){0,2})+|a*)*/[\1][\2][\3]<&>/` under `-E` on `ba`, where GNU sed
-  gives `[ba][ba][]<ba>` and molt `[ba][b][]<ba>`. Other nested-repeat
+  match is the same; only the submatches move. For example, with
+  `s/((a*|())+|bb{1,2}|a.){2,4}/[\1][\2][\3]<&>/` under `-E` on `aab`,
+  GNU sed gives `[ab][a][]<aab>` and molt `[ab][][]<aab>`. Other nested-repeat
   differences remain in the seeded capture corpus. The generator stays in
   the tree (`tools/m1-cases` writes
   `tests/corpus/m1-captures.jsonl`), but its output is not gated until the
