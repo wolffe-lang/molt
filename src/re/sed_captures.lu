@@ -94,8 +94,8 @@ pub const CAP_STEPS: int = 20000000
 // (20-29), the last empty first iteration's groups (30-57), whether the walk
 // is inside a copy past the first of a repeat (58), the top of the side table
 // (59), then a block for each loop or counted repeat: its iteration count, iteration
-// start, the trail's length where its first iteration started, its group's
-// start before the iteration, and for a loop over an alternation whether this
+// start, the trail mark at the first iteration (each one for CAP_PAIR_EXIT),
+// its group's start before the iteration, and for a loop over an alternation whether this
 // pass is a replay, its row in the side table, the side that matched and the
 // side that ended the iteration before; then the copy flag where it started.
 const CAP_OPENS: int = 20
@@ -224,18 +224,25 @@ fn cap_first_again(p: Parser, n: int, outer: bool) -> bool {
     node.op == REPEAT_NODE && node.lower == 0 && node.upper > 0
 }
 
-// A pair whose first side always has an empty path: a byte repeat with no
-// minimum, alone or leading a choice under plus, as in ((a?|a)+|b*){1,2}.
+// The first side always admits empty. A bare byte repeat must be capped:
+// ((a*|b){1,2})+ on baba does not split like ((a?|b){1,2})+. A plus over
+// a choice also qualifies when its other arm adds no new byte past the
+// empty path, as in ((a?|a)+|b*){1,2}.
 fn cap_empty_pair(p: Parser, n: int) -> bool {
     let pair = copy p.nodes[cap_ungroup(p, n)]
     if pair.op != REPEAT_NODE || pair.lower != 1 || pair.upper != 2 { return false }
     let choice = copy p.nodes[cap_ungroup(p, pair.a)]
     if choice.op != ALT_NODE { return false }
-    if cap_optional_byte(p, choice.a) { return true }
     let first = copy p.nodes[cap_ungroup(p, choice.a)]
-    if first.op != REPEAT_NODE || first.lower != 1 || first.upper >= 0 { return false }
+    if first.op != REPEAT_NODE { return false }
+    if first.upper > 0 { return cap_optional_byte(p, choice.a) }
+    if first.lower != 1 || first.upper >= 0 { return false }
     let inner = copy p.nodes[cap_ungroup(p, first.a)]
-    inner.op == ALT_NODE && cap_optional_byte(p, inner.a)
+    if inner.op != ALT_NODE || !cap_optional_byte(p, inner.a) { return false }
+    let repeat = copy p.nodes[cap_ungroup(p, inner.a)]
+    let byte_node = copy p.nodes[cap_ungroup(p, repeat.a)]
+    let other = copy p.nodes[cap_ungroup(p, inner.b)]
+    repeat.upper > 0 && byte_node.op == CHAR && other.op == CHAR && byte_node.arg == other.arg
 }
 
 // Emit node n, to continue at next; its first instruction.
@@ -776,12 +783,12 @@ fn cap_walk(
                     // Its exit takes the place of the usual last exit.
                     let pair_exit = c.prog[inst.z].v == CAP_PAIR_EXIT
                     if leave && !pair_exit { cap_push(mut st, inst.y, pos) }
+                    if k == 0 || pair_exit { cap_set(mut st, r + 2, st.trail.len) }
                     cap_set(mut st, r + 8, st.regs[CAP_LATER])
                     if inst.lower >= 1 && k >= 1 && st.regs[CAP_LATER] != 1 {
                         cap_set(mut st, CAP_LATER, 1)
                     }
                     cap_set(mut st, r + 1, pos)
-                    if k == 0 || pair_exit { cap_set(mut st, r + 2, st.trail.len) }
                     let group = c.prog[inst.z].z
                     if group > 0 { cap_set(mut st, r + 3, st.regs[2 * group]) }
                     if st.regs[CAP_EMPTY_ANY] != 0 { cap_set(mut st, CAP_EMPTY_ANY, 0) }
@@ -843,8 +850,7 @@ fn cap_walk(
                         st.slots[row + 7] -= 1
                         go = false
                     }
-                }
-                if inst.v == CAP_PAIR_EXIT && k > 0 && pos == st.regs[r + 1] {
+                } else if inst.v == CAP_PAIR_EXIT && k > 0 && pos == st.regs[r + 1] {
                     // Keep the empty second copy's groups only inside a later
                     // pair. An empty pair itself restores the preceding one.
                     if st.regs[r + 8] == 0 { cap_restore(mut st, st.regs[r + 2]) }
@@ -852,7 +858,7 @@ fn cap_walk(
                     ok = true
                     go = false
                 }
-                if (go || inst.v == CAP_PAIR_EXIT) && st.regs[CAP_LATER] != st.regs[r + 8] {
+                if go && st.regs[CAP_LATER] != st.regs[r + 8] {
                     cap_set(mut st, CAP_LATER, st.regs[r + 8])
                 }
                 if go && pos != st.regs[r + 1] {
