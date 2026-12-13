@@ -750,7 +750,7 @@ fn cap_walk(
                             }
                             // A capped first side can end the loop even when it
                             // ended the preceding iteration past the minimum.
-                            let capped_first = inst.v == CAP_CAPPED_FIRST && side == 0
+                            let capped_first = false
                             let again = st.regs[r + 7] == side && k - 1 >= inst.lower
                             if k > 0 &&
                                 k >= inst.lower &&
