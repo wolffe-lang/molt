@@ -22,8 +22,9 @@
 //   with the groups as that iteration found them (the last exit is then not
 //   taken), unless it is the side that ended the iteration before and that
 //   one was past the minimum. A zero-minimum capped repeat can end it again,
-//   alone or leading a sequence of zero-minimum byte repeats. If that directly
-//   ends a consuming iteration of an enclosing loop, try that loop's exit as
+//   alone or leading a sequence of zero-minimum byte repeats. So can a first
+//   side with an empty branch of its own. If that directly ends a consuming
+//   iteration of an enclosing loop, try that loop's exit as
 //   soon as its minimum is met;
 // - inside a copy past the first of a repeat (copies k >= 1 of {n} and
 //   {m,n}, iterations k >= 1 of a loop with a minimum), that empty side keeps
@@ -73,8 +74,8 @@ const CAP_LATER_ON: int = 45
 
 const CAP_LATER_OFF: int = 46
 
-// CAP_LOOP_END's alternation mode when a finite cap leads the first side.
-const CAP_CAPPED_FIRST: int = 2
+// CAP_LOOP_END's alternation mode when the first side can end it again.
+const CAP_FIRST_AGAIN: int = 2
 
 // CAP_LOOP_END mode when its entire operand is a repeat, apart from groups.
 const CAP_DIRECT_ENCLOSURE: int = -1
@@ -195,12 +196,17 @@ fn cap_optional_byte(p: Parser, n: int) -> bool {
     op == CHAR || op == CLASS || op == ANY
 }
 
-// A single capped repeat, or one leading a sequence of optional byte
-// repeats. In x?b* the cap on x? counts even when b* consumed the bytes;
-// in b*b? the trailing cap does not. Concatenations nest to the left.
-fn cap_zero_minimum_capped(p: Parser, n: int, allow_prefix: bool) -> bool {
+// A capped repeat, or in the outer loop contexts below, a choice with an
+// empty branch or a sequence led by a cap. In (|b|a)* the first side is
+// (|b): its empty branch can end the loop even just after b matched.
+fn cap_first_again(p: Parser, n: int, outer: bool) -> bool {
     var at = cap_ungroup(p, n)
-    if allow_prefix && p.nodes[at].op == CAT_NODE {
+    if outer && p.nodes[at].op == ALT_NODE {
+        return cap_nothing(p, p.nodes[at].a) || cap_nothing(p, p.nodes[at].b)
+    }
+    // In x?b* the cap on x? counts even when b* consumed the bytes;
+    // in b*b? the trailing cap does not. Concatenations nest to the left.
+    if outer && p.nodes[at].op == CAT_NODE {
         while p.nodes[at].op == CAT_NODE {
             if !cap_optional_byte(p, p.nodes[at].b) { return false }
             at = cap_ungroup(p, p.nodes[at].a)
@@ -270,12 +276,12 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
                     first = alt.b
                     second = alt.a
                 }
-                // For a sequence, only an outermost star or plus, or a star
-                // that is itself the whole operand of an enclosing loop.
-                let prefix = !nested && node.lower <= 1 ||
+                // For a choice or sequence, only an outermost star or plus,
+                // or a star that is the whole operand of an enclosing loop.
+                let outer = !nested && node.lower <= 1 ||
                     node.lower == 0 && cap_enclosing_tail(c, next) >= 0
-                if !p.has_ref && cap_zero_minimum_capped(p, first, prefix) {
-                    c.prog[tail].v = CAP_CAPPED_FIRST
+                if !p.has_ref && cap_first_again(p, first, outer) {
+                    c.prog[tail].v = CAP_FIRST_AGAIN
                 }
                 let mark0 = cap_emit(mut c, CAP_SIDE_MARK, after, 0, j, 0, 0)
                 let side0 = cap_node(mut c, p, first, mark0, true)
@@ -771,14 +777,14 @@ fn cap_walk(
                             while st.frames.len > st.slots[row + 4 + side] {
                                 let ignored = (mut st.frames).pop() else 0
                             }
-                            // A capped first side can end the loop even when it
-                            // ended the preceding iteration past the minimum.
-                            let capped_first = inst.v == CAP_CAPPED_FIRST && side == 0
+                            // The first side can sometimes end the loop even when
+                            // it ended the preceding iteration past the minimum.
+                            let first_again = inst.v == CAP_FIRST_AGAIN && side == 0
                             let again = st.regs[r + 7] == side && k - 1 >= inst.lower
                             if k > 0 &&
                                 k >= inst.lower &&
                                 st.slots[row + 6] == 0 &&
-                                (!again || capped_first) {
+                                (!again || first_again) {
                                 // An iteration past the first and the minimum whose
                                 // side matched empty ends the loop here, once, with
                                 // the groups as the iteration found them.
