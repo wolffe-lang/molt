@@ -21,7 +21,8 @@
 //   a side's first empty path ends the loop there, once, ahead of the rest,
 //   with the groups as that iteration found them (the last exit is then not
 //   taken), unless it is the side that ended the iteration before and that
-//   one was past the minimum;
+//   one was past the minimum. A first side made of a zero-minimum capped
+//   repeat can end it again;
 // - inside a copy past the first of a repeat (copies k >= 1 of {n} and
 //   {m,n}, iterations k >= 1 of a loop with a minimum), that empty side keeps
 //   its groups, and a loop's last exit after an iteration, where the loop has
@@ -69,6 +70,9 @@ const CAP_LOOP_EXIT: int = 44
 const CAP_LATER_ON: int = 45
 
 const CAP_LATER_OFF: int = 46
+
+// CAP_LOOP_END's alternation mode when its first side has a finite cap.
+const CAP_CAPPED_FIRST: int = 2
 
 /// The walk gives up past this many steps (the message names the bound).
 pub const CAP_STEPS: int = 20000000
@@ -172,6 +176,14 @@ fn cap_nothing(p: Parser, n: int) -> bool {
     false
 }
 
+// Strip only group boundaries, not concatenations or alternations.
+fn cap_zero_minimum_capped(p: Parser, n: int) -> bool {
+    var at = n
+    while p.nodes[at].op == GROUP_NODE { at = p.nodes[at].a }
+    let node = copy p.nodes[at]
+    node.op == REPEAT_NODE && node.lower == 0 && node.upper > 0
+}
+
 // Emit node n, to continue at next; its first instruction.
 fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
     let node = copy p.nodes[n]
@@ -231,6 +243,7 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
                     first = alt.b
                     second = alt.a
                 }
+                if !p.has_ref && cap_zero_minimum_capped(p, first) { c.prog[tail].v = CAP_CAPPED_FIRST }
                 let mark0 = cap_emit(mut c, CAP_SIDE_MARK, after, 0, j, 0, 0)
                 let side0 = cap_node(mut c, p, first, mark0)
                 let mark1 = cap_emit(mut c, CAP_SIDE_MARK, after, 0, j, 1, 0)
@@ -696,7 +709,7 @@ fn cap_walk(
                 let r = CAP_LOOPS + CAP_LOOP_REGS * inst.arg
                 let k = st.regs[r]
                 var go = true
-                if inst.v == 1 {
+                if inst.v != 0 {
                     // A side's path: in the first pass, count it, and at the side's
                     // first empty path cut the rest (its replay walks them later);
                     // in a replay, pass the paths the first pass already gave.
@@ -709,8 +722,10 @@ fn cap_walk(
                             while st.frames.len > st.slots[row + 4 + side] {
                                 let ignored = (mut st.frames).pop() else 0
                             }
-                            // the side that ended the iteration before, past the minimum
-                            let again = st.regs[r + 7] == side && k - 1 >= inst.lower
+                            // A capped first side can end the loop even when it
+                            // ended the preceding iteration past the minimum.
+                            let capped_first = inst.v == CAP_CAPPED_FIRST && side == 0
+                            let again = st.regs[r + 7] == side && k - 1 >= inst.lower && !capped_first
                             if k > 0 && k >= inst.lower && st.slots[row + 6] == 0 && !again {
                                 // An iteration past the first and the minimum whose
                                 // side matched empty ends the loop here, once, with
@@ -749,7 +764,7 @@ fn cap_walk(
                         }
                     }
                     cap_set(mut st, r, k + 1)
-                    if inst.v == 1 && st.regs[r + 7] != st.regs[r + 6] {
+                    if inst.v != 0 && st.regs[r + 7] != st.regs[r + 6] {
                         cap_set(mut st, r + 7, st.regs[r + 6])
                     }
                     pc = inst.x
@@ -765,7 +780,7 @@ fn cap_walk(
                             // Owed to the minimum: after this exit, the later
                             // iterations still run from here.
                             if st.regs[CAP_EMPTY_ANY] != 0 { cap_set(mut st, CAP_EMPTY_ANY, 0) }
-                            if inst.v == 1 && st.regs[r + 7] != st.regs[r + 6] {
+                            if inst.v != 0 && st.regs[r + 7] != st.regs[r + 6] {
                                 cap_set(mut st, r + 7, st.regs[r + 6])
                             }
                             cap_push(mut st, inst.x, pos)
