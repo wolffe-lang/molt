@@ -331,7 +331,11 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
                 c.prog[tail].v = CAP_DIRECT_ENCLOSURE
             }
             let body = cap_node(mut c, p, node.a, tail, true)
-            if !nested && !p.has_ref && node.lower == 1 && node.upper < 0 && cap_empty_pair(p, node.a) {
+            if !nested &&
+                !p.has_ref &&
+                node.lower == 1 &&
+                node.upper < 0 &&
+                cap_empty_pair(p, node.a) {
                 // The whole operand is the pair: group opens, then its loop init.
                 var init = body
                 while c.prog[init].op == CAP_OPEN { init = c.prog[init].x }
@@ -888,7 +892,8 @@ fn cap_walk(
                     let owed = inst.lower > 1
                     if !owed || cap_empty(c, re, mut st, bytes, lo, hi, inst.x, body, pc, pos)? {
                         cap_set(mut st, r, 1)
-                        if inst.lower >= 1 && (inst.upper < 0 || inst.upper > 1 && inst.v != CAP_PAIR_EXIT) {
+                        if inst.lower >= 1 &&
+                            (inst.upper < 0 || inst.upper > 1 && inst.v != CAP_PAIR_EXIT) {
                             // Owed to the minimum: after this exit, the later
                             // iterations still run from here.
                             if st.regs[CAP_EMPTY_ANY] != 0 { cap_set(mut st, CAP_EMPTY_ANY, 0) }
