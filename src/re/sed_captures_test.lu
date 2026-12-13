@@ -149,3 +149,12 @@ fn test_pair_empty_exit() {
     assert(cap_group("((a?|b){{1,2}})+(b*)", true, "aab", 1) == "0,2", "restore the pair")
     assert(cap_group("((a?|b){{1,2}})+(b*)", true, "aab", 2) == "1,2", "restore the second a")
 }
+
+fn test_star_extends_empty_enclosure() {
+    let pattern = "(a?((b*){{0,2}})+|a*)*"
+    assert(cap_group(pattern, true, "ba", 2) == "0,2", "keep the start but take the new end")
+    assert(cap_group(pattern, true, "abba", 2) == "1,4", "the earlier start follows the first a")
+    assert(cap_group(pattern, true, "aa", 2) == "1,2", "extend an earlier empty group too")
+    assert(cap_group("(a?((b*)?)+)*", true, "ba", 3) == "0,1", "give back the innermost group")
+    assert(cap_group("(a?((b*){{2}})+)*", true, "ba", 2) == "0,1", "no optional copy")
+}
