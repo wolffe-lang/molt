@@ -356,22 +356,6 @@
   ],
   "rule": "nested-repeat-submatches"
  },
- "nested-repeat-witness-star": {
-  "case_sha256": "54da570ba43f0437c523f908127901feb454269eff9adeb1449c5cad7b29370f",
-  "gnu": [
-   "5b62615d5b62615d5b5d3c62613e0a",
-   "",
-   0,
-   null
-  ],
-  "molt": [
-   "5b62615d5b625d5b5d3c62613e0a",
-   "",
-   0,
-   null
-  ],
-  "rule": "nested-repeat-submatches"
- },
  "option-b-refused": {
   "case_sha256": "77849802665248958c968dd6e94a77d176e55eea27941929d8be0b69f1f12864",
   "gnu": [
