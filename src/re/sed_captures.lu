@@ -392,7 +392,7 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
                 let off = cap_emit(mut c, CAP_LATER_OFF, at, 0, j, 0, 0)
                 let body = cap_node(mut c, p, node.a, off, true)
                 one = cap_emit(mut c, CAP_LATER_ON, body, 0, j, 0, 0)
-                if retain && node.upper > node.lower && k <= node.lower + 2 {
+                if retain && node.upper > node.lower && k <= node.lower + 3 {
                     c.prog[one].z = 1
                     if k > node.lower { c.prog[off].z = 1 }
                 }
