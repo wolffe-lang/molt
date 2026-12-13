@@ -202,7 +202,7 @@ fn cap_optional_byte(p: Parser, n: int) -> bool {
 fn cap_first_again(p: Parser, n: int, outer: bool) -> bool {
     var at = cap_ungroup(p, n)
     if outer && p.nodes[at].op == ALT_NODE {
-        return cap_nothing(p, p.nodes[at].a) || cap_nothing(p, p.nodes[at].b)
+        return cap_nothing(p, p.nodes[at].a) && cap_nothing(p, p.nodes[at].b)
     }
     // In x?b* the cap on x? counts even when b* consumed the bytes;
     // in b*b? the trailing cap does not. Concatenations nest to the left.
