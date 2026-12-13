@@ -33,6 +33,10 @@
 // - after an empty first iteration owed to the minimum (a loop with a minimum
 //   and room for a second iteration), the exit comes first, then the later
 //   iterations still run from the same place;
+// - in ((a?|b){1,2})+ and the cases in cap_empty_pair, an empty iteration
+//   exits the pair, not a retry at its second copy. An empty pair exits the
+//   plus before the other branch runs. Only the plus can resume after an
+//   empty first iteration;
 // - any other repeat is that many copies of its operand in order, each
 //   optional one present when it can be, even empty; with no minimum (X{0,n},
 //   n >= 2) the most copies come first, then fewer, each count in priority
@@ -79,6 +83,9 @@ const CAP_FIRST_AGAIN: int = 2
 
 // CAP_LOOP_END mode when its entire operand is a repeat, apart from groups.
 const CAP_DIRECT_ENCLOSURE: int = -1
+
+// CAP_LOOP_END mode on both the {1,2} and the plus surrounding it.
+const CAP_PAIR_EXIT: int = -2
 
 /// The walk gives up past this many steps (the message names the bound).
 pub const CAP_STEPS: int = 20000000
@@ -217,6 +224,20 @@ fn cap_first_again(p: Parser, n: int, outer: bool) -> bool {
     node.op == REPEAT_NODE && node.lower == 0 && node.upper > 0
 }
 
+// A pair whose first side always has an empty path: a byte repeat with no
+// minimum, alone or leading a choice under plus, as in ((a?|a)+|b*){1,2}.
+fn cap_empty_pair(p: Parser, n: int) -> bool {
+    let pair = copy p.nodes[cap_ungroup(p, n)]
+    if pair.op != REPEAT_NODE || pair.lower != 1 || pair.upper != 2 { return false }
+    let choice = copy p.nodes[cap_ungroup(p, pair.a)]
+    if choice.op != ALT_NODE { return false }
+    if cap_optional_byte(p, choice.a) { return true }
+    let first = copy p.nodes[cap_ungroup(p, choice.a)]
+    if first.op != REPEAT_NODE || first.lower != 1 || first.upper >= 0 { return false }
+    let inner = copy p.nodes[cap_ungroup(p, first.a)]
+    inner.op == ALT_NODE && cap_optional_byte(p, inner.a)
+}
+
 // Emit node n, to continue at next; its first instruction.
 fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> int {
     let node = copy p.nodes[n]
@@ -303,6 +324,15 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
                 c.prog[tail].v = CAP_DIRECT_ENCLOSURE
             }
             let body = cap_node(mut c, p, node.a, tail, true)
+            if !nested && !p.has_ref && node.lower == 1 && node.upper < 0 && cap_empty_pair(p, node.a) {
+                // The whole operand is the pair: group opens, then its loop init.
+                var init = body
+                while c.prog[init].op == CAP_OPEN { init = c.prog[init].x }
+                let pair = c.prog[init].x
+                let end = c.prog[pair].z
+                c.prog[end].v = CAP_PAIR_EXIT
+                c.prog[tail].v = CAP_PAIR_EXIT
+            }
             c.prog[head].x = body
             c.prog[head].z = tail
             return cap_emit(mut c, CAP_LOOP_INIT, head, 0, j, 0, 0)
@@ -742,13 +772,16 @@ fn cap_walk(
                         if st.regs[r + 4] != 0 { cap_set(mut st, r + 4, 0) }
                         st.slots[row + 8] = st.trail.len
                     }
-                    if leave { cap_push(mut st, inst.y, pos) }
+                    // The pair and its plus have a guaranteed empty path.
+                    // Its exit takes the place of the usual last exit.
+                    let pair_exit = c.prog[inst.z].v == CAP_PAIR_EXIT
+                    if leave && !pair_exit { cap_push(mut st, inst.y, pos) }
                     cap_set(mut st, r + 8, st.regs[CAP_LATER])
                     if inst.lower >= 1 && k >= 1 && st.regs[CAP_LATER] != 1 {
                         cap_set(mut st, CAP_LATER, 1)
                     }
                     cap_set(mut st, r + 1, pos)
-                    if k == 0 { cap_set(mut st, r + 2, st.trail.len) }
+                    if k == 0 || pair_exit { cap_set(mut st, r + 2, st.trail.len) }
                     let group = c.prog[inst.z].z
                     if group > 0 { cap_set(mut st, r + 3, st.regs[2 * group]) }
                     if st.regs[CAP_EMPTY_ANY] != 0 { cap_set(mut st, CAP_EMPTY_ANY, 0) }
@@ -811,7 +844,15 @@ fn cap_walk(
                         go = false
                     }
                 }
-                if go && st.regs[CAP_LATER] != st.regs[r + 8] {
+                if inst.v == CAP_PAIR_EXIT && k > 0 && pos == st.regs[r + 1] {
+                    // Keep the empty second copy's groups only inside a later
+                    // pair. An empty pair itself restores the preceding one.
+                    if st.regs[r + 8] == 0 { cap_restore(mut st, st.regs[r + 2]) }
+                    pc = inst.y
+                    ok = true
+                    go = false
+                }
+                if (go || inst.v == CAP_PAIR_EXIT) && st.regs[CAP_LATER] != st.regs[r + 8] {
                     cap_set(mut st, CAP_LATER, st.regs[r + 8])
                 }
                 if go && pos != st.regs[r + 1] {
@@ -841,7 +882,7 @@ fn cap_walk(
                     let owed = inst.lower > 1
                     if !owed || cap_empty(c, re, mut st, bytes, lo, hi, inst.x, body, pc, pos)? {
                         cap_set(mut st, r, 1)
-                        if inst.lower >= 1 && (inst.upper < 0 || inst.upper > 1) {
+                        if inst.lower >= 1 && (inst.upper < 0 || inst.upper > 1 && inst.v != CAP_PAIR_EXIT) {
                             // Owed to the minimum: after this exit, the later
                             // iterations still run from here.
                             if st.regs[CAP_EMPTY_ANY] != 0 { cap_set(mut st, CAP_EMPTY_ANY, 0) }
