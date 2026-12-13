@@ -118,3 +118,11 @@ fn test_owed_empty_first_iteration_goes_on() {
     assert(cap_group("((a*|b)+){{1,2}}", true, "b", 2) == "1,1", "the second copy ends empty")
     assert(cap_group("((a*|b)+)+", true, "b", 2) == "1,1", "the same under +")
 }
+
+fn test_capped_prefix_ends_it_again() {
+    assert(cap_group("(b?b*|a)*a*", true, "ba", 1) == "0,1", "the first side keeps b")
+    assert(cap_group("((b?)b*|a)*(.+)", true, "bbaa", 2) == "0,1", "the prefix is restored")
+    assert(cap_group("((b?)b*|a)*(.+)", true, "bbaa", 3) == "2,4", "the follower takes aa")
+    assert(cap_group("(b?b*|a)*a*", true, "baba", 1) == "2,3", "retry at the later b")
+    assert(cap_group("(b*b?|a)*a*", true, "ba", 1) == "1,2", "a capped suffix is not enough")
+}
