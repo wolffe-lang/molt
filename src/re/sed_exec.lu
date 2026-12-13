@@ -16,6 +16,8 @@ pub struct SedRegex {
     by_nul: Regex,
     newline_free: bool,
     nul_free: bool,
+    /// A nonempty byte literal with a complete span proof in by_newline.
+    literal: bool,
     /// How many groups the pattern opens.
     groups: int,
     pattern: List[byte],
@@ -76,7 +78,12 @@ pub fn sed_compile(
     let by_nul = compile([copy pat], sed_options(extended, icase, 0 as byte), mut d)?
     var counting = diagnostics_new()
     let parsed = parse(pat, newline_options, mut counting, 0)
+    let literal = byte_literal(pat, parsed) &&
+        by_newline.span_filters.len == 1 &&
+        by_newline.span_filters[0].exact &&
+        by_newline.span_filters[0].units.len == pat.len
     SedRegex {
+        literal: literal,
         by_newline: by_newline,
         by_nul: by_nul,
         newline_free: !sed_holds(pat, 0, pat.len, 10 as byte),
@@ -318,6 +325,18 @@ pub fn sed_span(
     from: int,
     choice: int,
 ) -> Span ! SearchErrors {
+    // For a plain literal the same scan can reject the window or give the
+    // span. Do not discard its position and walk the byte VM to recover it.
+    // literal_span skips empty matches, so a mere required substring (or a
+    // union with an empty branch) is not enough.
+    if choice == 1 && r.literal && w.by_newline.prefilters && !w.by_newline.literal_scan {
+        let hit = literal_span(r.by_newline, bytes, lo, hi, from) else |e| match e {
+            none => { return none },
+            fallback => { return sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)? },
+        }
+        w.searches += 1
+        return hit
+    }
     if choice == 1 && sed_ruled_out(r.by_newline, mut w.by_newline, bytes, lo, hi, from) {
         return none
     }
