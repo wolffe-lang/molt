@@ -243,7 +243,9 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int) -> int {
                     first = alt.b
                     second = alt.a
                 }
-                if !p.has_ref && cap_zero_minimum_capped(p, first) { c.prog[tail].v = CAP_CAPPED_FIRST }
+                if !p.has_ref && cap_zero_minimum_capped(p, first) {
+                    c.prog[tail].v = CAP_CAPPED_FIRST
+                }
                 let mark0 = cap_emit(mut c, CAP_SIDE_MARK, after, 0, j, 0, 0)
                 let side0 = cap_node(mut c, p, first, mark0)
                 let mark1 = cap_emit(mut c, CAP_SIDE_MARK, after, 0, j, 1, 0)
@@ -725,7 +727,9 @@ fn cap_walk(
                             // A capped first side can end the loop even when it
                             // ended the preceding iteration past the minimum.
                             let capped_first = inst.v == CAP_CAPPED_FIRST && side == 0
-                            let again = st.regs[r + 7] == side && k - 1 >= inst.lower && !capped_first
+                            let again = st.regs[r + 7] == side &&
+                                k - 1 >= inst.lower &&
+                                !capped_first
                             if k > 0 && k >= inst.lower && st.slots[row + 6] == 0 && !again {
                                 // An iteration past the first and the minimum whose
                                 // side matched empty ends the loop here, once, with
