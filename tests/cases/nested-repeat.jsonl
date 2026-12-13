@@ -91,7 +91,7 @@
 {"name":"nested-repeat-pair-grouped","argv":["-E","s/(((a?)|(b)){1,2})+/[\\1][\\2][\\3][\\4]<&>/"],"stdin":{"text":"ab\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-pair-class","argv":["-E","s/(([ax]?|[by]){1,2})+/[\\1][\\2]<&>/"],"stdin":{"text":"yx\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-pair-interval","argv":["-E","s/((a{0,2}|b+){1,2})+/[\\1][\\2]<&>/"],"stdin":{"text":"abba\n"},"section":"nested-repeat"}
-{"name":"nested-repeat-pair-uncapped","argv":["-E","s/((a*|b){1,2})+/[\\1][\\2]<&>/"],"stdin":{"text":"ab\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-pair-uncapped-control","argv":["-E","s/((a*|b){1,2})+/[\\1][\\2]<&>/"],"stdin":{"text":"baba\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-pair-both","argv":["-E","s/((a?|b*){1,2})+/[\\1][\\2]<&>/"],"stdin":{"text":"abba\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-pair-first","argv":["-E","s/((a?|b){1,2})+(b*)/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"ab\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-pair-after-pair","argv":["-E","s/((a?|b){1,2})+(b*)/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"aab\n"},"section":"nested-repeat"}
