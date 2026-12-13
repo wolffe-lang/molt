@@ -267,8 +267,8 @@ holding `needle`. The figures are medians of 5 rounds after 2 warm-ups, with
 the programs interleaved in each round and GNU sed run again as a control
 (0.979 to 1.014 here; past 3% a row would be void). The rows ran pinned to 4
 logical CPUs, two performance cores of an x86-64 desktop CPU, in the pinned
-image. "before" is the same build without the question `s` now asks first
-(below):
+image. These figures predate the direct literal search described below.
+"before" is the same build without the question `s` asks first:
 
 | row | script | molt | GNU sed | molt / GNU | before |
 |---|---|---|---|---|---|
@@ -289,7 +289,13 @@ Before, `s` asked the regex engine for a match span on every line, where an
 address first asks whether the line can match at all. Timed so, the
 substitution rows ran 4.4 to 16.7 times GNU sed's time against the address
 row's 2.0, most of all where no line matches (alternation). Issue #17 held
-it. Now `s` asks first, as an address does:
+it. For a plain nonempty literal such as `needle`, `s` now takes the match
+position directly from the literal scan. This works when neither the pattern
+nor the pattern space contains a newline and the engine has an exact proof
+of the whole literal. A hit needs no second search through the byte machine,
+even when `g` or a number flag resumes the search partway through the line.
+
+Otherwise `s` asks first, as an address does:
 - Before the first search of a pattern space, it asks the engine's literal
   prefilter. A literal every match must hold, absent from the line, rules the
   line out. When the prefilter cannot tell, `s` asks the DFA, if the pattern
