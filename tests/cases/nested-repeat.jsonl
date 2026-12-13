@@ -31,3 +31,17 @@
 {"name":"nested-repeat-keep-6","argv":["-E","s/(x(.*|a+)+){1,2}/[\\1][\\2]<&>/"],"stdin":{"text":"xxb\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-witness-copies","argv":["-E","s/((a*|())+|bb{1,2}|a.){2,4}/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"aab\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-witness-star","argv":["-E","s/(a?((b*){0,2})+|a*)*/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"ba\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-optional","argv":["-E","s/(a?|b)*b*/[\\1]<&>/"],"stdin":{"text":"ab\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-interval","argv":["-E","s/(a{0,2}|b)*b*/[\\1]<&>/"],"stdin":{"text":"aaabb\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-interval-bre","argv":["s/\\(a\\{0,2\\}\\|b\\)*b*/[\\1]<&>/"],"stdin":{"text":"aaabb\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-grouped","argv":["-E","s/((a{0,2})|b)*(.+)/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"aba\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-plus","argv":["-E","s/(a{0,2}|b)+b*/[\\1]<&>/"],"stdin":{"text":"aaabb\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-retry","argv":["-E","s/(a{0,3}|b)*b*/[\\1]<&>/"],"stdin":{"text":"ababb\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-uncapped","argv":["-E","s/(a*|b)*b*/[\\1]<&>/"],"stdin":{"text":"ab\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-other-side","argv":["-E","s/(b|a{0,2})*b*/[\\1]<&>/"],"stdin":{"text":"ab\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-no-follower","argv":["-E","s/(a{0,2}|b)*/[\\1]<&>/"],"stdin":{"text":"aab\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-owed","argv":["-E","s/(a{0,2}|b)+b*/[\\1]<&>/"],"stdin":{"text":"ab\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-bounded","argv":["-E","s/(a{0,2}|b){2}b*/[\\1]<&>/"],"stdin":{"text":"ab\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-empty-first","argv":["-E","s/(a{0,2}|b)*(.+)/[\\1][\\2]<&>/"],"stdin":{"text":"ba\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-corpus-bre","argv":["s/\\(a\\{0\\}b*\\)\\(\\(a\\?\\|b\\{0,2\\}\\)*\\)\\+.\\+/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"\na\nb\nab\nba\naab\nabba\nbabab\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-capped-corpus-ere","argv":["-E","s/(a{0}b*)((a?|b{0,2})*)+.+/[\\1][\\2][\\3]<&>/"],"stdin":{"text":"\na\nb\nab\nba\naab\nabba\nbabab\n"},"section":"nested-repeat"}
