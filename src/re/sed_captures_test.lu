@@ -135,3 +135,17 @@ fn test_nested_empty_branch_ends_it_again() {
     assert(cap_group("(|b|a)*a*", true, "baba", 1) == "2,3", "retry after a failed exit")
     assert(cap_group("(a|(|b))*a*", true, "ba", 1) == "1,2", "not on the second side")
 }
+
+fn test_pair_empty_copy() {
+    assert(cap_group("((a?|b){{1,2}})+", true, "b", 2) == "1,1", "the pair ends empty after b")
+    assert(cap_group("((a?|b){{1,2}})+", true, "ab", 1) == "1,2", "b starts a new pair")
+    assert(cap_group("((a?|b){{1,2}})+", true, "ba", 1) == "0,2", "a fills the pair")
+    assert(cap_group("(((a?)|(b)){{1,2}})+", true, "ab", 4) == "1,2", "keep the b on exit")
+    assert(cap_group("((b|a?){{1,2}})+", true, "ab", 1) == "0,2", "a nullable second side")
+}
+
+fn test_pair_empty_exit() {
+    assert(cap_group("((a?|b){{1,2}})+(b*)", true, "aab", 3) == "2,3", "exit after a full pair")
+    assert(cap_group("((a?|b){{1,2}})+(b*)", true, "aab", 1) == "0,2", "restore the pair")
+    assert(cap_group("((a?|b){{1,2}})+(b*)", true, "aab", 2) == "1,2", "restore the second a")
+}
