@@ -207,7 +207,7 @@ fn cap_zero_minimum_capped(p: Parser, n: int, allow_prefix: bool) -> bool {
         }
         if !cap_optional_byte(p, at) { return false }
     }
-    let node = copy p.nodes[at]
+    let node = copy p.nodes[cap_ungroup(p, n)]
     node.op == REPEAT_NODE && node.lower == 0 && node.upper > 0
 }
 
