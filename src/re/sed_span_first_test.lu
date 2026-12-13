@@ -72,3 +72,25 @@ fn test_every_byte_value_is_left_to_the_span_search() {
     assert(lo == 97 && hi == 100, "a.c spans the window's a, b and c")
     assert(searches == 1, "a window of every byte value has no compile to ask")
 }
+
+// A fresh workspace distinguishes a literal scan from a second search through
+// the byte VM. Check the span too: doing no work must not turn a hit into a miss.
+fn test_literal_span_avoids_vm_visits() {
+    var d = diagnostics_new()
+    let r = sed_compile(first_bytes("needle"), false, false, mut d) else {
+        assert(false, "the literal compiles")
+        return
+    }
+    let text = first_bytes("needle xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle")
+    for from in [0, 1, 57] {
+        var w = sed_work(r)
+        let choice = sed_choose(r, mut w, text, 0, text.len)
+        let hit = sed_span(r, mut w, text, 0, text.len, from, choice) else {
+            assert(false, "the literal is present")
+            return
+        }
+        let at = if from == 0 then 0 else 57
+        assert(hit.lo == at && hit.hi == at + 6, "first complete literal at or after from")
+        assert(w.by_newline.visits == 0, "the literal gives the span without a VM walk")
+    }
+}
