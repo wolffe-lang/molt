@@ -102,6 +102,12 @@ follows:
   first iteration owed to a minimum lets the later iterations run.
   `notes/first-light.md` states each with an example, and the rows in
   `tests/cases/nested-repeat.jsonl` pin them.
+- In a copied alternation such as `((a*)|b){2,4}`, the first two optional
+  copies can keep captures from before a run of empty copies. On `ab`, the
+  last `b` keeps the `a` in `\2`, giving `[b][a]` for `[\1][\2]`. On `a`,
+  the repeat ends empty and both groups are empty. With `{3}` or `{1,4}`
+  instead, `ab` gives `[b][]`: the `b` is required or is the third optional
+  copy. This rule applies outside other repeats and without backreferences.
 - When `*` gives back the groups set by an empty iteration, its first
   subgroup can keep its earlier start but take the new end. In
   `(a?((b*){0,2})+|a*)*` on `ba`, `\2` starts before `b` and closes after
@@ -214,8 +220,8 @@ keeps it, each pinned by a row:
 
 ## Where molt differs from GNU sed
 
-Each difference is published by rule in `tests/divergences.json`, with the exact
-bytes of both programs on its rows.
+Each difference in the gate is published by rule in `tests/divergences.json`,
+with the exact bytes of both programs on its rows.
 
 - `version-text`: `molt --version` prints molt's own text.
 - `usage-body`: below its first line, the usage text is molt's own, for
@@ -226,16 +232,6 @@ bytes of both programs on its rows.
   has them. Seven rows hold both sides (`option-l-refused`,
   `option-line-length-refused`, `option-posix-flag`, `option-debug-flag`,
   `option-sandbox-refused`, `option-symlink-follow`, `option-b-refused`).
-- `nested-repeat-submatches`: for a repeat nested inside another repeat, what
-  `\1` to `\9` hold can, in rare cases, differ from GNU sed's choice. The whole
-  match is the same; only the submatches move. For example, with
-  `s/((a*|())+|bb{1,2}|a.){2,4}/[\1][\2][\3]<&>/` under `-E` on `aab`,
-  GNU sed gives `[ab][a][]<aab>` and molt `[ab][][]<aab>`. Other nested-repeat
-  differences remain in the seeded capture corpus. The generator stays in
-  the tree (`tools/m1-cases` writes
-  `tests/corpus/m1-captures.jsonl`), but its output is not gated until the
-  model covers these cases; `tools/oracle --field --cases tests/corpus`
-  compares it.
 - `gnu-crashes`: GNU sed 4.10 fails on two patterns with a backreference under
   a repeat, `s/b*a+b*|(((a{0,2})?){2}(\3)+)+\4{1}|b{2}/…/` and
   `s/a(.+)+(b*(a*|b?)*||(.|\1+|)b+)/…/` under `-E`. The pinned Linux build is
@@ -259,6 +255,13 @@ bytes of both programs on its rows.
   sides, each beside a file named `?` that must be left alone. macOS cannot
   make such names, so on macOS three of them cannot be set up and are reported
   as such.
+
+Outside the gate, the seeded capture corpus still has cases where a repeat
+nested in another repeat gives different submatches for the same whole
+match. For example, on `abba` in `m1-cap-425-E`, GNU sed gives
+`[][][a][]<abba>` and molt gives `[][][ba][a]<abba>`. `tools/m1-cases`
+writes `tests/corpus/m1-captures.jsonl`; `tools/oracle --field --cases
+tests/corpus` compares it. The corpus is not gated yet.
 
 ## Memory and speed
 
