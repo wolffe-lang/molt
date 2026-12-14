@@ -94,3 +94,43 @@ fn test_literal_span_avoids_vm_visits() {
         assert(w.by_newline.visits == 0, "the literal gives the span without a VM walk")
     }
 }
+
+// The class itself answers a miss. A fresh DFA would otherwise cache an
+// edge for each distinct byte and one for the end of the window.
+fn test_class_run_miss_skips_dfa() {
+    var d = diagnostics_new()
+    let r = sed_compile(first_bytes("[0-9]+"), true, false, mut d) else {
+        assert(false, "the class run compiles")
+        return
+    }
+    let text = first_bytes("needle xxxx")
+    var w = sed_work(r)
+    let choice = sed_choose(r, mut w, text, 0, text.len)
+    let hit = sed_span(r, mut w, text, 0, text.len, 0, choice) else |e| match e {
+        none => { Span { lo: -1, hi: -1 } },
+        unsupported => { Span { lo: -2, hi: -2 } },
+    }
+    assert(hit.lo == -1, "there are no digits")
+    assert(w.searches == 0, "no span search on a miss")
+    assert(w.by_newline.dfa.entries == 0, "no DFA transitions on a class miss")
+}
+
+fn test_class_run_resume_skips_vm() {
+    var d = diagnostics_new()
+    let r = sed_compile(first_bytes("[0-9]+"), true, false, mut d) else {
+        assert(false, "the class run compiles")
+        return
+    }
+    let text = first_bytes("1x234")
+    for from in [1, 2, 3] {
+        var w = sed_work(r)
+        let choice = sed_choose(r, mut w, text, 0, text.len)
+        let hit = sed_span(r, mut w, text, 0, text.len, from, choice) else {
+            assert(false, "there is a second run")
+            return
+        }
+        let at = if from == 1 then 2 else from
+        assert(hit.lo == at && hit.hi == 5, "the longest run at or after from")
+        assert(w.by_newline.visits == 0, "no VM walk on a resumed class run")
+    }
+}
