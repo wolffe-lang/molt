@@ -290,7 +290,7 @@ holding `needle`. The figures are medians of 5 rounds after 2 warm-ups, with
 the programs interleaved in each round and GNU sed run again as a control
 (0.979 to 1.014 here; past 3% a row would be void). The rows ran pinned to 4
 logical CPUs, two performance cores of an x86-64 desktop CPU, in the pinned
-image. These figures predate the direct literal search described below.
+image. These figures predate the direct literal and class scans below.
 "before" is the same build without the question `s` asks first:
 
 | row | script | molt | GNU sed | molt / GNU | before |
@@ -318,6 +318,13 @@ nor the pattern space contains a newline and the engine has an exact proof
 of the whole literal. A hit needs no second search through the byte machine,
 even when `g` or a number flag resumes the search partway through the line.
 
+Under the same newline restriction, `s` can also scan a single byte class
+repeated one or more times, as in `-E 's/[0-9]+/N/g'`. The first byte in the
+class starts the match. The first byte outside it, or the end of the line,
+ends the match. This uses the compiled class table, not a special rule for
+digits. A group, an anchor or a repeat that can match nothing still goes
+through the usual search.
+
 Otherwise `s` asks first, as an address does:
 - Before the first search of a pattern space, it asks the engine's literal
   prefilter. A literal every match must hold, absent from the line, rules the
@@ -332,8 +339,8 @@ asked, but never a span search. On a line that matches, the bytes read at most
 double: the DFA stops at the earliest end of any match, and the prefilter at
 its first literal. The output is unchanged;
 `tests/cases/span-gate.jsonl` holds the edges where a wrong answer would show.
-The three rows `digits` (`-E s/[0-9]+/N/`, where only the DFA can rule a line
-out), `class-run` (`-E s/[xz]{4}/Q/`, every line a match and no literal: the
+In the table, `digits` (`-E s/[0-9]+/N/`, no digits in the input, so the DFA
+ruled every line out), `class-run` (`-E s/[xz]{4}/Q/`, every line a match and no literal: the
 DFA's price) and `line-end` (`-E s/[xz]+$/!/`, an anchor: nothing asked) time
 the question itself.
 
