@@ -342,7 +342,11 @@ pub fn sed_span(
     // A single repeated class needs neither DFA state nor a second walk to
     // recover the span. Its first member starts the leftmost match, and the
     // first nonmember ends the longest one. The chosen window has no newline.
-    if choice == 1 && r.run_class >= 0 && w.by_newline.prefilters && !w.by_newline.literal_scan {
+    if from <= lo &&
+        choice == 1 &&
+        r.run_class >= 0 &&
+        w.by_newline.prefilters &&
+        !w.by_newline.literal_scan {
         let base = r.run_class
         var start = if from < lo then lo else from
         while start < hi && !r.by_newline.classes[base + bytes[start] as int] { start += 1 }
