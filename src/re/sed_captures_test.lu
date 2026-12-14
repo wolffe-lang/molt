@@ -169,3 +169,13 @@ fn test_optional_copy_keeps_capture() {
     assert(cap_group("((a*)|b){{1,4}}", true, "abb", 2) == "0,1", "the second optional copy")
     assert(cap_group("(((a*))|b){{2,4}}", true, "ab", 3) == "0,1", "keep nested groups together")
 }
+
+fn test_captured_star_ends_loop() {
+    let pat = "(((b*)|(a*))+){{2}}"
+    assert(cap_group(pat, true, "ab", 3) == "2,2", "the first side closes empty")
+    assert(cap_group(pat, true, "ab", 4) == "0,1", "the second side keeps a")
+    assert(cap_group("((((b*))|(a*))+){{2}}", true, "ab", 4) == "2,2", "nested groups close too")
+    assert(cap_group("((b*)|a)*a*", true, "ba", 1) == "0,1", "leave a to the follower")
+    assert(cap_group("(((b)*|(a*))+){{2}}", true, "ab", 3) == "1,2", "only the byte is grouped")
+    assert(cap_group("((b*|(a*))+){{2}}", true, "ab", 3) == "2,2", "the star has no group")
+}
