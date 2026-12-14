@@ -174,5 +174,7 @@
 {"name":"nested-repeat-regroup-capped","argv":["-E","s/(((b?)|(a*))+){2}/[\\1][\\2][\\3][\\4]<&>/"],"stdin":{"text":"ab\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-regroup-last","argv":["-E","s/(((b*)|(a*))+){2}/[\\1][\\2][\\3][\\4]<&>/"],"stdin":{"text":"aba\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-regroup-owe","argv":["-E","s/((b*)|a)+a*/[\\1][\\2]<&>/"],"stdin":{"text":"ba\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-regroup-loop-bound","argv":["-E","s/(((b*)|(a*))+){2,3}/[\\1][\\2][\\3][\\4]<&>/"],"stdin":{"text":"aba\n"},"section":"nested-repeat"}
+{"name":"nested-repeat-regroup-loop-suffix","argv":["-E","s/(((b*)|c)+){2,3}(a|c)*/[\\1][\\2][\\3][\\4]<&>/"],"stdin":{"text":"cbcb\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-regroup-corpus-bre","argv":["s/bb\\{0\\}\\(\\(\\(b*\\)\\|\\(a*\\)\\{1\\}\\)\\+\\)\\{0,2\\}/[\\1][\\2][\\3][\\4]<&>/"],"stdin":{"text":"\na\nb\nab\nba\naab\nabba\nbabab\n"},"section":"nested-repeat"}
 {"name":"nested-repeat-regroup-corpus-ere","argv":["-E","s/bb{0}(((b*)|(a*){1})+){0,2}/[\\1][\\2][\\3][\\4]<&>/"],"stdin":{"text":"\na\nb\nab\nba\naab\nabba\nbabab\n"},"section":"nested-repeat"}

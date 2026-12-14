@@ -178,4 +178,6 @@ fn test_captured_star_ends_loop() {
     assert(cap_group("((b*)|a)*a*", true, "ba", 1) == "0,1", "leave a to the follower")
     assert(cap_group("(((b)*|(a*))+){{2}}", true, "ab", 3) == "1,2", "only the byte is grouped")
     assert(cap_group("((b*|(a*))+){{2}}", true, "ab", 3) == "2,2", "the star has no group")
+    let looped = "(((b*)|(a*))+){{2,3}}"
+    assert(cap_group(looped, true, "aba", 1) == "0,3", "a loop does not split the last a off")
 }
