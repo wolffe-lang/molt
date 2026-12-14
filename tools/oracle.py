@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Byte oracle: molt against the pinned GNU sed, case by case; no stored answers.
+r"""Byte oracle: molt against the pinned GNU sed, case by case; no stored answers.
 
 Shape of wolffe-lang/scent bc3be25a tools/oracle.py; own code.
 
