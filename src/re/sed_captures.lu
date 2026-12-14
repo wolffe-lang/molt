@@ -330,7 +330,7 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, copied: int) -> in
                 // In (((b*)|(a*))+){2} on ab, (b*) ends the second copy
                 // empty after b. Grouping just the byte does not suffice.
                 let captured = (!nested && node.lower <= 1 || copied == n && node.lower == 1) &&
-                    p.nodes[first].op == GROUP_NODE &&
+                    p.nodes[first].op == CAT_NODE &&
                     cap_optional_byte(p, first)
                 if !p.has_ref && (captured || cap_first_again(p, first, outer)) {
                     c.prog[tail].v = CAP_FIRST_AGAIN
