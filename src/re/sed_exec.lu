@@ -18,6 +18,8 @@ pub struct SedRegex {
     nul_free: bool,
     /// A nonempty byte literal with a complete span proof in by_newline.
     literal: bool,
+    /// Offset in by_newline.classes for a single class under +, or -1.
+    run_class: int,
     /// How many groups the pattern opens.
     groups: int,
     pattern: List[byte],
@@ -59,6 +61,17 @@ fn sed_holds(pat: List[byte], lo: int, hi: int, b: byte) -> bool {
     false
 }
 
+// The selection tree supplies the first class table in the newline compile.
+// A pattern needing the separate verification tree stays on the usual path.
+fn sed_run_class(p: Parser) -> int {
+    if p.verify || p.group != 0 { return -1 }
+    let root = copy p.nodes[p.frames[0].alt]
+    if root.op != REPEAT_NODE || root.lower != 1 || root.upper >= 0 { return -1 }
+    let atom = copy p.nodes[root.a]
+    if atom.op != CLASS { return -1 }
+    atom.arg * 256
+}
+
 /// Compile a sed pattern (sed's escapes already bytes). `invalid` leaves GNU's
 /// text in `d`: the dialect's own errors first, then the carried parser's.
 pub fn sed_compile(
@@ -84,6 +97,7 @@ pub fn sed_compile(
         by_newline.span_filters[0].units.len == pat.len
     SedRegex {
         literal: literal,
+        run_class: sed_run_class(parsed),
         by_newline: by_newline,
         by_nul: by_nul,
         newline_free: !sed_holds(pat, 0, pat.len, 10 as byte),
@@ -325,6 +339,19 @@ pub fn sed_span(
     from: int,
     choice: int,
 ) -> Span ! SearchErrors {
+    // A single repeated class needs neither DFA state nor a second walk to
+    // recover the span. Its first member starts the leftmost match, and the
+    // first nonmember ends the longest one. The chosen window has no newline.
+    if choice == 1 && r.run_class >= 0 && w.by_newline.prefilters && !w.by_newline.literal_scan {
+        let base = r.run_class
+        var start = if from < lo then lo else from
+        while start < hi && !r.by_newline.classes[base + bytes[start] as int] { start += 1 }
+        if start >= hi { return none }
+        var end = start + 1
+        while end < hi && r.by_newline.classes[base + bytes[end] as int] { end += 1 }
+        w.searches += 1
+        return Span { lo: start, hi: end }
+    }
     // For a plain literal the same scan can reject the window or give the
     // span. Do not discard its position and walk the byte VM to recover it.
     // literal_span skips empty matches, so a mere required substring (or a
