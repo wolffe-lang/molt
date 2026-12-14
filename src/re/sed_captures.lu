@@ -23,10 +23,10 @@
 //   with the groups as that iteration found them (the last exit is then not
 //   taken), unless it is the side that ended the iteration before and that
 //   one was past the minimum. A zero-minimum capped repeat can end it again,
-//   alone or leading a sequence of zero-minimum byte repeats. So can a first
-//   side with an empty branch of its own. If that directly ends a consuming
-//   iteration of an enclosing loop, try that loop's exit as
-//   soon as its minimum is met;
+//   alone or leading a sequence of zero-minimum byte repeats. So can a
+//   captured byte star or a first side with an empty branch of its own
+//   in the contexts below. If that directly ends a consuming iteration
+//   of an enclosing loop, try that loop's exit as soon as its minimum is met;
 // - inside a copy past the first of a repeat (copies k >= 1 of {n} and
 //   {m,n}, iterations k >= 1 of a loop with a minimum), that empty side keeps
 //   its groups, and a loop's last exit after an iteration, where the loop has
@@ -250,8 +250,16 @@ fn cap_empty_pair(p: Parser, n: int) -> bool {
     repeat.upper > 0 && byte_node.op == CHAR && other.op == CHAR && byte_node.arg == other.arg
 }
 
+// Inside an outermost bounded repeat with room for two copies, copied is
+// the node index of its operand, ignoring groups. Only that node, not a
+// subexpression of it, can use the copied-plus rule.
+const CAP_OUTSIDE: int = -1
+
+const CAP_NESTED: int = -2
+
 // Emit node n, to continue at next; its first instruction.
-fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> int {
+fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, copied: int) -> int {
+    let nested = copied != CAP_OUTSIDE
     let node = copy p.nodes[n]
     if node.op == EMPTY_NODE { return next }
     if node.op == CAT_NODE {
@@ -259,7 +267,7 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
         var at = next
         var i = items.len - 1
         while i >= 0 {
-            at = cap_node(mut c, p, items[i], at, nested)
+            at = cap_node(mut c, p, items[i], at, copied)
             i -= 1
         }
         return at
@@ -273,18 +281,24 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
             first = node.b
             second = node.a
         }
-        let later = cap_node(mut c, p, second, next, nested)
-        let earlier = cap_node(mut c, p, first, next, nested)
+        let later = cap_node(mut c, p, second, next, copied)
+        let earlier = cap_node(mut c, p, first, next, copied)
         return cap_emit(mut c, SPLIT, earlier, later, 0, 0, 0)
     }
     if node.op == GROUP_NODE {
-        if node.arg > 9 { return cap_node(mut c, p, node.a, next, nested) }
+        if node.arg > 9 { return cap_node(mut c, p, node.a, next, copied) }
         let close = cap_emit(mut c, CAP_CLOSE, next, 0, node.arg, 0, 0)
-        let body = cap_node(mut c, p, node.a, close, nested)
+        let body = cap_node(mut c, p, node.a, close, copied)
         return cap_emit(mut c, CAP_OPEN, body, 0, node.arg, 0, 0)
     }
     if node.op == REPEAT_NODE {
-        if node.upper < 0 || node.upper - node.lower == 1 {
+        let looped = node.upper < 0 || node.upper - node.lower == 1
+        // A loop can split at the early exit. Only a final {1,2} has no
+        // further iteration or follower after the second copy.
+        let copies = !looped || node.upper == 2 && c.prog[next].op == CAP_ACCEPT
+        var inside = CAP_NESTED
+        if !nested && copies && node.upper >= 2 { inside = cap_ungroup(p, node.a) }
+        if looped {
             let j = c.loops
             c.loops += 1
             let exit = cap_emit(mut c, CAP_LOOP_EXIT, next, 0, j, node.lower, node.upper)
@@ -313,13 +327,18 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
                 // or a star that is the whole operand of an enclosing loop.
                 let outer = !nested && node.lower <= 1 ||
                     node.lower == 0 && cap_enclosing_tail(c, next) >= 0
-                if !p.has_ref && cap_first_again(p, first, outer) {
+                // In (((b*)|(a*))+){2} on ab, (b*) ends the second copy
+                // empty after b. Grouping just the byte does not suffice.
+                let captured = (!nested && node.lower <= 1 || copied == n && node.lower == 1) &&
+                    p.nodes[first].op == GROUP_NODE &&
+                    cap_optional_byte(p, first)
+                if !p.has_ref && (captured || cap_first_again(p, first, outer)) {
                     c.prog[tail].v = CAP_FIRST_AGAIN
                 }
                 let mark0 = cap_emit(mut c, CAP_SIDE_MARK, after, 0, j, 0, 0)
-                let side0 = cap_node(mut c, p, first, mark0, true)
+                let side0 = cap_node(mut c, p, first, mark0, inside)
                 let mark1 = cap_emit(mut c, CAP_SIDE_MARK, after, 0, j, 1, 0)
-                let side1 = cap_node(mut c, p, second, mark1, true)
+                let side1 = cap_node(mut c, p, second, mark1, inside)
                 let start1 = cap_emit(mut c, CAP_SIDE_START, side1, 0, j, 1, 0)
                 let replay0 = cap_emit(mut c, CAP_REPLAY, side0, 0, j, 0, 0)
                 cap_emit(mut c, CAP_REPLAY, side1, 0, j, 1, 0)
@@ -349,7 +368,7 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
                     c.prog[tail].v = CAP_EXTEND
                 }
             }
-            let body = cap_node(mut c, p, node.a, tail, true)
+            let body = cap_node(mut c, p, node.a, tail, inside)
             if !nested &&
                 !p.has_ref &&
                 node.lower == 1 &&
@@ -374,7 +393,7 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
             c.loops += 1
             let head = cap_emit(mut c, CAP_COPIES, 0, next, j, 0, 0)
             let tail = cap_emit(mut c, CAP_COPIES_END, head, 0, j, 0, 0)
-            c.prog[head].x = cap_node(mut c, p, node.a, tail, true)
+            c.prog[head].x = cap_node(mut c, p, node.a, tail, inside)
             let fewer = cap_emit(mut c, CAP_COPIES_FEWER, head, 0, j, 0, 0)
             return cap_emit(mut c, CAP_COPIES_INIT, head, fewer, j, 0, node.upper)
         }
@@ -390,14 +409,14 @@ fn cap_node(mut c: SedCaptures, p: Parser, n: int, next: int, nested: bool) -> i
             var one = 0
             if k >= 2 {
                 let off = cap_emit(mut c, CAP_LATER_OFF, at, 0, j, 0, 0)
-                let body = cap_node(mut c, p, node.a, off, true)
+                let body = cap_node(mut c, p, node.a, off, inside)
                 one = cap_emit(mut c, CAP_LATER_ON, body, 0, j, 0, 0)
                 if retain && node.upper > node.lower && k <= node.lower + 2 {
                     c.prog[one].z = 1
                     if k > node.lower { c.prog[off].z = 1 }
                 }
             } else {
-                one = cap_node(mut c, p, node.a, at, true)
+                one = cap_node(mut c, p, node.a, at, inside)
             }
             if k > node.lower { one = cap_emit(mut c, SPLIT, one, next, 0, 0, 0) }
             at = one
@@ -419,7 +438,7 @@ fn cap_compile(p: Parser, icase: bool) -> SedCaptures {
         icase: icase,
     }
     let accept = cap_emit(mut c, CAP_ACCEPT, 0, 0, 0, 0, 0)
-    let start = cap_node(mut c, p, p.frames[0].alt, accept, false)
+    let start = cap_node(mut c, p, p.frames[0].alt, accept, CAP_OUTSIDE)
     c.accept = accept
     c.start = start
     c
