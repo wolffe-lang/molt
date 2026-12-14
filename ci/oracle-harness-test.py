@@ -1,22 +1,58 @@
 #!/usr/bin/env python3
-"""The byte harness itself: what reaches each program, and what it records of the
-directory a case leaves behind. tools/oracle.py's run() is called directly, with
-/bin/sh standing in for both programs, so this runs anywhere without GNU sed or
-molt. Own code."""
+"""The oracle CLI starts, and its byte harness sends and records the right bytes.
+The byte tests call tools/oracle.py's run() with /bin/sh standing in for both
+programs, so nothing here needs GNU sed or molt. Own code."""
 import contextlib
+import errno
 import importlib.util
 import io
 import json
 import os
 import pathlib
+import subprocess
+import sys
 import tempfile
 import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('oracle', ROOT / 'tools/oracle.py')
-oracle = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(oracle)
+ORACLE = ROOT / 'tools/oracle.py'
 SH = pathlib.Path('/bin/sh')
 ARGV0 = ['-c', 'printf "%s\\n" "$0"']
+BYTE_NAMES = ((r'"\udc80"', b'\x80'), (r'"\udcff"', b'\xff'))
+
+
+def help_pythons():
+    # Always check the runner, plus versioned Pythons on PATH new enough for tomllib.
+    paths = [pathlib.Path(sys.executable)]
+    for directory in os.get_exec_path():
+        for path in sorted(pathlib.Path(directory).glob('python3.*')):
+            minor = path.suffix[1:]
+            if minor.isdecimal() and int(minor) >= 11 and path.is_file() and os.access(path, os.X_OK):
+                paths.append(path.absolute())
+    seen = set()
+    for path in paths:
+        real = path.resolve()
+        if real not in seen:
+            seen.add(real)
+            yield path
+
+
+class Startup(unittest.TestCase):
+    def test_help_on_available_pythons(self):
+        for python in help_pythons():
+            with self.subTest(python=str(python)):
+                result = subprocess.run([str(python), '-I', str(ORACLE), '--help'], cwd=ROOT,
+                                        capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr.decode(errors='backslashreplace'))
+                self.assertEqual(result.stderr, b'')
+                self.assertIn(b'--replay-reference', result.stdout)
+                print(f'PASS oracle-help {python}', flush=True)
+
+
+def load_oracle():
+    spec = importlib.util.spec_from_file_location('oracle', ORACLE)
+    oracle = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(oracle)
+    return oracle
 
 
 class Run(unittest.TestCase):
@@ -95,9 +131,37 @@ class Run(unittest.TestCase):
         self.assertFalse(marker.exists(), 'the program never runs')
 
     def test_a_non_utf8_name_reaches_the_program_as_its_bytes(self):
-        # a JSON surrogate escape stands for the byte
-        out = self.run_case({'argv': ['-c', 'printf "%s" "$1" | od -An -tx1 | tr -d " \\n"', 'x', '\udcff']})
-        self.assertEqual(bytes.fromhex(out[0]), b'ff')
+        for escape, byte in BYTE_NAMES:
+            with self.subTest(escape=escape):
+                out = self.run_case({'argv': ['-c', 'printf "%s" "$1"', 'x', json.loads(escape)]})
+                self.assertEqual(out, [byte.hex(), '', 0, None])
+
+    def test_a_non_utf8_file_name_is_kept_or_setup_is_refused(self):
+        tmp = pathlib.Path(self.tmp.name)
+        for escape, byte in BYTE_NAMES:
+            with self.subTest(escape=escape):
+                name = json.loads(escape)
+                marker = 'ran-' + byte.hex()
+                case = {'argv': ['-c', 'touch "$HOME/$2" && cat "./$1"', 'x', name, marker],
+                        'files': {name: {'text': 'chosen\n'}, '?': {'text': 'decoy\n'}}, 'tree': True}
+                # Probe the same filesystem with raw bytes, independently of the harness.
+                try:
+                    with open(os.fsencode(tmp) + b'/probe-' + byte, 'xb'):
+                        pass
+                except OSError as error:
+                    if error.errno not in (errno.EILSEQ, errno.EINVAL):
+                        raise
+                    with self.assertRaises(oracle.SetupRefused) as refused:
+                        self.run_case(case)
+                    self.assertEqual(str(refused.exception), byte.decode('latin-1') + ': ' + error.strerror)
+                    self.assertFalse((tmp / marker).exists(), 'the program never runs')
+                else:
+                    out = self.run_case(case)
+                    self.assertEqual(out[:3], [b'chosen\n'.hex(), '', 0])
+                    self.assertEqual(self.entries(out), {
+                        name: [name, '0o644', 'file', b'chosen\n'.hex(), 1, 'was ' + name],
+                        '?': ['?', '0o644', 'file', b'decoy\n'.hex(), 1, 'was ?'],
+                    })
 
     def test_temporary_names_are_masked_in_messages_only(self):
         out = self.run_case({'argv': ['-c', 'echo "sed: couldn\'t open temporary file ./sedAb12Z9: Permission denied" >&2']})
@@ -271,6 +335,13 @@ class Reviews(unittest.TestCase):
 
 
 class Load(unittest.TestCase):
+    def test_the_oracle_docstring_encodes_as_utf8(self):
+        # Older interpreters can load an ill-formed docstring; the gate still catches it.
+        try:
+            oracle.__doc__.encode('utf-8')
+        except UnicodeEncodeError as error:
+            self.fail(str(error))
+
     def load(self, *directories):
         with contextlib.ExitStack() as stack:
             paths = []
@@ -349,6 +420,12 @@ class Evidence(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    runner = unittest.TextTestRunner(verbosity=2)
+    # A broken docstring can break import too. Report the CLI row before importing it.
+    if not runner.run(unittest.defaultTestLoader.loadTestsFromTestCase(Startup)).wasSuccessful():
+        print('FAIL oracle-harness')
+        raise SystemExit(1)
+    oracle = load_oracle()
     suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(Run),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(RootLeg),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Load),
@@ -356,6 +433,6 @@ if __name__ == '__main__':
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Verdict),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Reviews),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(Evidence)])
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    result = runner.run(suite)
     print(('PASS' if result.wasSuccessful() else 'FAIL') + ' oracle-harness')
     raise SystemExit(not result.wasSuccessful())
