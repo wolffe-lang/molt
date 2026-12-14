@@ -88,7 +88,7 @@ follows:
   side's paths after its first empty one wait for the other side's, and a
   later iteration whose side matches empty ends the loop there. A capped
   first side with no minimum (such as `a?` or `a{0,2}`) can end it again
-  where an uncapped side cannot. The cap can also lead a sequence of
+  where a bare `a*` cannot. The cap can also lead a sequence of
   zero-minimum byte repeats: `(b?b*|a)*a*` on `ba` keeps `b` in `\1`,
   while `(b*b?|a)*a*` keeps `a`. A first side with an empty branch of its
   own can also end the loop again. In `(|b|a)*a*` on `ba`, the first side
@@ -102,6 +102,15 @@ follows:
   first iteration owed to a minimum lets the later iterations run.
   `notes/first-light.md` states each with an example, and the rows in
   `tests/cases/nested-repeat.jsonl` pin them.
+- A captured byte star on the first side can also end the loop again.
+  On `ba`, `((b*)|a)*a*` leaves `b` in `\1` and lets `a*` take the `a`.
+  With `(b)*` in place of `(b*)`, `\1` is `a`: the group must enclose
+  the star. In `(((b*)|(a*))+){2}` on `ab`, the second copy ends with
+  an empty `(b*)`, so `\3` is empty and `\4` keeps `a`. This applies to
+  an outermost `*` or `+`, and to a `+` that is the whole operand of an
+  outermost bounded repeat with room for two copies. Of loops with one
+  optional iteration, only a final `{1,2}` qualifies. Patterns with
+  backreferences are excluded.
 - In a copied alternation such as `((a*)|b){2,4}`, the first two optional
   copies can keep captures from before a run of empty copies. On `ab`, the
   last `b` keeps the `a` in `\2`, giving `[b][a]` for `[\1][\2]`. On `a`,
