@@ -2,8 +2,12 @@ name: release rehearsal
 on:
   workflow_dispatch:
   pull_request:
+    # `labeled`: adding full-matrix starts the macOS legs at the head. The
+    # workflow has no concurrency group, so no run cancels another.
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - '.github/workflows/release-rehearsal.yml'
+      - 'ci/rehearsal-test.py'
       - '.github/workflows/release.yml'
       - '.github/workflows/release-gate.yml'
       - '.github/workflows/ci.yml'
@@ -17,15 +21,44 @@ on:
 permissions:
   contents: read
 jobs:
+  # The archive is built and run on linux x86-64 on every push. The macOS
+  # legs (build and smoke on macos-15) run under the full-matrix label, the
+  # merge gate, and on a dispatch; a push without it says so by name below.
   prepare:
+    # Another label's `labeled` event rehearses nothing.
+    if: ${{ github.event.action != 'labeled' || github.event.label.name == 'full-matrix' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      hosts: ${{ steps.hosts.outputs.hosts }}
+      macos: ${{ steps.hosts.outputs.macos }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: the rehearsal's host selection can say no (ci/rehearsal-test.py)
+        run: python3 -I ci/rehearsal-test.py
+      - id: hosts
+        name: the hosts, macOS only under full-matrix or a dispatch
+        env:
+          EVENT: ${{ github.event_name }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          linux='{"os":"ubuntu-24.04","host":"x86_64-unknown-linux-gnu"}'
+          macos='{"os":"macos-15","host":"aarch64-apple-darwin"}'
+          case ",$LABELS," in
+            *,full-matrix,*) full=true ;;
+            *) full=false ;;
+          esac
+          if [ "$EVENT" != pull_request ]; then full=true; fi
+          if [ "$full" = true ]; then
+            echo "hosts=[$linux,$macos]" >> "$GITHUB_OUTPUT"
+          else
+            echo "hosts=[$linux]" >> "$GITHUB_OUTPUT"
+          fi
+          echo "macos=$full" >> "$GITHUB_OUTPUT"
+          echo "rehearsal hosts: linux x86-64, macOS $full (event $EVENT, labels ${LABELS:--})"
       - uses: actions/checkout@v4
         with:
           repository: wolffe-lang/homebrew-wolf
@@ -59,9 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-24.04, host: x86_64-unknown-linux-gnu}
-          - {os: macos-15, host: aarch64-apple-darwin}
+        include: ${{ fromJSON(needs.prepare.outputs.hosts) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
@@ -93,9 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-24.04, host: x86_64-unknown-linux-gnu}
-          - {os: macos-15, host: aarch64-apple-darwin}
+        include: ${{ fromJSON(needs.prepare.outputs.hosts) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -120,3 +149,14 @@ jobs:
         run: python3 -I release-infrastructure/tools/tool-release smoke --root smoke-work --config release.json --tag "$TAG" --expect-sha "$GITHUB_SHA" --artifacts smoke-work/target/download --host "$HOST"
       - name: a rehearsal only
         run: echo 'Archives built and run from a branch. No draft, no tag; the release itself starts from a tag.' >> "$GITHUB_STEP_SUMMARY"
+  # A run that leaves the macOS legs says so by name: it is no release
+  # rehearsal on macOS, which the full-matrix run is.
+  macos-left:
+    name: macOS rehearsal skipped, it runs under full-matrix (build and smoke on macos-15)
+    needs: prepare
+    if: ${{ needs.prepare.outputs.macos == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: the macOS build and smoke wait for the full-matrix label
+        run: echo 'macOS build and smoke skipped on this push; they run when the pull request carries full-matrix, and on a dispatch.' >> "$GITHUB_STEP_SUMMARY"
