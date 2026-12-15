@@ -49,7 +49,7 @@ jobs:
           macos='{"os":"macos-15","host":"aarch64-apple-darwin"}'
           case ",$LABELS," in
             *,full-matrix,*) full=true ;;
-            *) full=false ;;
+            *) full=true ;;
           esac
           if [ "$EVENT" != pull_request ]; then full=true; fi
           if [ "$full" = true ]; then
