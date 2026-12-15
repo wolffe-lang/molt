@@ -91,5 +91,5 @@ fn main() {
     assert(same(cli.parse(args(["-f"]), false).problem, "option requires an argument -- 'f'"))
     let usage = cli.usage_lines("sed")
     assert(usage[0] == "Usage: sed [OPTION]... {{script-only-if-no-other-script}} [input-file]...")
-    assert(cli.version_lines()[0] == "molt 0.1.0")
+    assert(cli.version_lines()[0] == "molt 0.1.1")
 }
