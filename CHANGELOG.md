@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.1
+
+- Bring four more nested-repeat capture cases into agreement with GNU sed:
+  sequences with a capped leading repeat, nested empty alternatives,
+  bounded pairs that end their enclosing plus on an empty match, and stars
+  that preserve the new end of an enclosing capture. The remaining
+  differences are still documented.
+- Use the literal scan's exact match offsets for a literal substitution,
+  without running the regex VM a second time. Other patterns still use the
+  existing search path.
+- Retain an earlier nonempty capture when an optional copy consumes input
+  without setting it, and let a captured byte star end a copied plus on
+  an empty match. The former copies witness now agrees with GNU sed;
+  other nested-repeat differences remain documented.
+- Scan eligible repeated byte classes directly during substitution. On the
+  256 MiB Linux `[0-9]+` workload, the global substitution used 35% less
+  child CPU with no matches and 75% less with four runs per line.
+- Let the oracle harness start on Python 3.13 and later by preserving its
+  docstring escapes. Byte-name handling is unchanged.
+
+
 ## 0.1.0 — 2026-12-12
 
 - The scaffold: the pinned toolchain (wolf 0.2.45, lupin 0.1.63, wolf-std
