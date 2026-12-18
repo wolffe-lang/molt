@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1
+## 0.1.1 — 2026-12-18
 
 - Bring four more nested-repeat capture cases into agreement with GNU sed:
   sequences with a capped leading repeat, nested empty alternatives,
