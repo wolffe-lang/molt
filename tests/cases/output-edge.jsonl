@@ -53,3 +53,7 @@
 {"name":"output-full-70000","argv":["-i","0~400s/0/<0>/","f"],"stdin":{"text":""},"files":{"f":{"text":"0123456789abcdefg\n","repeat":7300}},"section":"output","fsize":70000,"tree":true}
 {"name":"output-full-131000","argv":["-i","0~400s/0/<0>/","f"],"stdin":{"text":""},"files":{"f":{"text":"0123456789abcdefg\n","repeat":7300}},"section":"output","fsize":131000,"tree":true}
 {"name":"output-full-long-line","argv":["-i","s/needle/thread/","f"],"stdin":{"text":""},"files":{"f":{"text":"needle x","repeat":20000}},"section":"output","fsize":70000,"tree":true}
+{"name":"output-ahead-last","argv":["$s/0/<0>/","f"],"stdin":{"text":""},"files":{"f":{"text":"0123456789abcde\n","repeat":8192}},"section":"output"}
+{"name":"output-ahead-next","argv":["0~2n","f"],"stdin":{"text":""},"files":{"f":{"text":"0123456789abcde\n","repeat":8192}},"section":"output"}
+{"name":"output-ahead-files","argv":["$d","f","g"],"stdin":{"text":""},"files":{"f":{"text":"0123456789abcde\n","repeat":4096},"g":{"text":"0123456789abcde\n","repeat":3}},"section":"output"}
+{"name":"output-turns","argv":["","f"],"stdin":{"text":""},"files":{"f":{"text":"0123456789abcde\n","repeat":20000}},"section":"output"}
