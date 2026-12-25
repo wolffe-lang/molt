@@ -167,13 +167,11 @@ fn put_run(mut o: Out, chunk: List[byte], lo: int, hi: int) {
 pub fn put(mut o: Out, bytes: List[byte], lo: int, hi: int, newline: bool, sep: byte) -> () ! {io} {
     if o.name != "" {
         let nl = [sep]
-        if o.missing { item(mut o, nl, 0, 1)? }
         item(mut o, bytes, lo, hi)?
         if newline { item(mut o, nl, 0, 1)? }
         o.missing = !newline
         return
     }
-    if o.missing { stream_byte(mut o, sep) }
     stream_bytes(mut o, bytes, lo, hi)?
     if newline { stream_byte(mut o, sep) }
     o.missing = !newline
@@ -185,12 +183,10 @@ pub fn put(mut o: Out, bytes: List[byte], lo: int, hi: int, newline: bool, sep: 
 pub fn put_text(mut o: Out, text: List[byte], sep: byte) -> () ! {io} {
     if text.len == 0 { return }
     if o.name != "" {
-        if o.missing { item(mut o, [sep], 0, 1)? }
         item(mut o, text, 0, text.len)?
         o.missing = false
         return
     }
-    if o.missing { stream_byte(mut o, sep) }
     stream_bytes(mut o, text, 0, text.len)?
     o.missing = false
     if o.held >= DIRECT { flush(mut o)? }
@@ -879,11 +875,7 @@ fn write_space(mut st: Run, index: int, chunk: List[byte], ps: Space, newline: b
 } {
     if ps.own {
         write_out(mut st, index, chunk, ps.bytes, ps.lo, ps.hi, newline)?
-    } else if newline &&
-        !st.unbuffered &&
-        ps.hi < chunk.len &&
-        !st.outs[index].missing &&
-        st.outs[index].name == "" {
+    } else if newline && !st.unbuffered && ps.hi < chunk.len && st.outs[index].name == "" {
         write_line(mut st, index, chunk, ps.lo, ps.hi + 1)?
     } else {
         write_out(mut st, index, chunk, chunk, ps.lo, ps.hi, newline)?
