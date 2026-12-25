@@ -446,7 +446,6 @@ fn next_line(
             (mut pieces).push(chunk[0..end])
         } else {
             // The whole chunk: handed over, not copied.
-            (mut pieces).push(chunk)
             chunk = List[byte]()
             r.pos = 0
         }
