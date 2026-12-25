@@ -863,7 +863,6 @@ fn write_line(mut st: Run, index: int, chunk: List[byte], lo: int, hi: int) -> (
         st.run_lo = lo
     }
     st.run_hi = hi
-    st.outs[index].held += hi - lo
     if st.outs[index].held >= DIRECT {
         end_run(mut st, chunk)
         flush(mut st.outs[index]) else |_| {
