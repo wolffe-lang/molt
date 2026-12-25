@@ -1,0 +1,57 @@
+//! member: false
+
+// What -i keeps of the files it has finished: nothing. The memory a run holds must not grow with
+// the number of files it edits.
+use inplace
+use run
+use script
+
+const TEXT: int = 1024
+
+fn name_of(i: int) -> str {
+    "target/tests/molt-many-{i}"
+}
+
+fn write_file(path: str) {
+    var text = List[byte]()
+    while text.len < TEXT {
+        for b in "needle in a line of its own\n".bytes() { (mut text).push(b) }
+    }
+    fs_remove(path) else |_| {}
+    let fd = fs_create(path) else |_| { -1 }
+    assert(fd >= 0, "a file is made")
+    fs_write_chunk(fd, text) else |_| { assert(false, "a file is written") }
+    fs_close(fd) else |_| {}
+}
+
+// Edit `count` files in one run: the bytes the run's region holds after it, and its outputs.
+fn edited(count: int) -> (int, int) {
+    var names = List[List[byte]]()
+    for i in 0..count {
+        write_file(name_of(i))
+        (mut names).push(copy name_of(i).bytes())
+    }
+    var failure = script.failure_new()
+    let prog = script.parse([copy "s/needle/thread/".bytes()], mut failure) else |_| {
+        assert(false, "the script parses")
+        return (0, 0)
+    }
+    var held = 0
+    var outs = 0
+    region whole {
+        var st = run.run_new(take copy prog, false, false, "sed", false, false)
+        inplace.edit(mut st, names, List[byte]())
+        assert(st.status == 0, "every file is edited")
+        held = region_bytes(whole)
+        outs = st.outs.len
+    }
+    for i in 0..count { fs_remove(name_of(i)) else |_| {} }
+    (held, outs)
+}
+
+fn main() {
+    let (few, few_outs) = edited(2)
+    let (many, many_outs) = edited(12)
+    assert(few_outs == 2 && many_outs == 2, "the standard streams alone are left: {many_outs}")
+    assert(many - few < 4 * TEXT, "ten more files hold no more: {few} then {many}")
+}
