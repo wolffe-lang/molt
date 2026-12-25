@@ -119,7 +119,6 @@ fn item(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
 // buffer, which lasts the whole run, it would grow the buffer to its own size.
 fn stream_bytes(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
     if hi - lo >= DIRECT {
-        flush(mut o)?
         if lo == 0 && hi == bytes.len {
             fs_write_chunk(o.fd, bytes) else |_| { return io }
         } else {
