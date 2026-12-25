@@ -11,6 +11,8 @@ Inputs (under target/measure/, made here): lines of 64 bytes, every other one ho
 `needle` (1 MiB "small" and 16 MiB "large"), and one line of 16 MiB. Rows:
 - stream rows, run on both sizes: molt peaks below 32 MiB on each, and grows by at most
   1 MiB from the small input to the large one (molt holds a line, not the input);
+- the many-files row, held to the same bounds: -i over 100 files, then over 1,600, of 1 KiB each
+  (an edited file leaves nothing behind);
 - growth rows, run once on 16 MiB: one long line (molt at most 4 x GNU sed's peak + 8 MiB)
   and the hold space gathering every line, where GNU sed grows with the input too (molt at
   most 3 x GNU sed's peak + 8 MiB).
@@ -36,6 +38,7 @@ GROWTH = [
     ('long-line', ['s/x/y/g'], 'line', 4),
     ('hold-everything', ['H;$!d;x;s/\\n/,/g'], 'large', 3),
 ]
+MANY = ('in-place-many-files', ['-i', 's/needle/NEEDLE/'], {'small': 100, 'large': 1600})
 SIZES = {'small': MIB, 'large': 16 * MIB, 'line': 16 * MIB}
 
 
@@ -100,6 +103,20 @@ def one(binary, argv, path, inplace, work):
     reading['stdout_bytes'] = copy.stat().st_size
     reading['stdout_sha256'] = h.hexdigest()
     copy.unlink()
+    return reading
+
+
+def many(binary, argv, count, block, work):
+    """One program editing `count` fresh files in place; the files' bytes, in order, are its output."""
+    tree = work / 'many'
+    tree.mkdir()
+    names = ['many/%04d' % i for i in range(count)]
+    for name in names:
+        (work / name).write_bytes(block)
+    reading = peak([str(binary)] + argv + names, work)
+    data = b''.join((work / name).read_bytes() for name in names)
+    reading['stdout_bytes'], reading['stdout_sha256'] = len(data), hashlib.sha256(data).hexdigest()
+    shutil.rmtree(tree)
     return reading
 
 
@@ -170,6 +187,15 @@ def main():
                 name, size, row['sizes'][size]['molt']['peak_kib'], row['sizes'][size]['gnu']['peak_kib'],
                 inputs[key].stat().st_size), flush=True)
         out['rows'].append(row)
+    name, argv, counts = MANY
+    row = {'name': name, 'kind': 'stream', 'argv': argv, 'sizes': {}}
+    block = (b'needle ' + b'x' * 56 + b'\n') * 16
+    for size, count in counts.items():
+        row['sizes'][size] = {p: many(b, argv, count, block, work) for p, b in binaries.items()}
+        row['sizes'][size]['bytes'] = count * len(block)
+        print('memory %s %s: molt %d KiB, gnu %d KiB (%d files in)' % (
+            name, size, row['sizes'][size]['molt']['peak_kib'], row['sizes'][size]['gnu']['peak_kib'], count), flush=True)
+    out['rows'].append(row)
     for name, argv, key, times in GROWTH:
         row = {'name': name, 'kind': 'growth', 'argv': argv, 'times': times,
                'sizes': {'small': {p: one(b, argv, inputs[key], False, work) for p, b in binaries.items()}}}
