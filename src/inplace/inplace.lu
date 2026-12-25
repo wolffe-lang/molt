@@ -159,6 +159,7 @@ pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
             return
         }
         // GNU's wording for a failed last flush of the temporary file (measured).
+        let lost = (mut st.outs[out].buf).pop() else 0 as byte
         run.flush(mut st.outs[out]) else |_| {
             eprint("{st.program}: couldn't flush <unknown>: {reason()}")
             st.outs[out].buf = List[byte]()
