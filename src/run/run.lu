@@ -1202,7 +1202,6 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
                     break
                 }
             }
-            end_run(mut st, chunk)
             if stopped { return fatal }
             if !done {
                 append_range(mut r.carry, chunk, r.pos, chunk.len)
