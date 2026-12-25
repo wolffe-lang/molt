@@ -1,0 +1,59 @@
+//! member: false
+
+// A line that lies over several reads is put together whole, each byte moved once.
+use run
+use script
+
+const PIECE: int = 16
+
+const PIECES: int = 9000
+
+fn main() {
+    let path = "target/tests/molt-long"
+    var text = List[byte]()
+    for i in 0..PIECES {
+        for k in 0..PIECE { (mut text).push((97 + (i + k) % 26) as byte) }
+    }
+    (mut text).push(10 as byte)
+    fs_remove(path) else |_| {}
+    let fd = fs_create(path) else |_| { -1 }
+    assert(fd >= 0, "the input is made")
+    fs_write_chunk(fd, text) else |_| { assert(false, "the input is written") }
+    fs_close(fd) else |_| {}
+    var failure = script.failure_new()
+    let prog = script.parse([copy "".bytes()], mut failure) else |_| {
+        assert(false, "the script parses")
+        return
+    }
+    var st = run.run_new(take prog, false, false, "sed", false, false)
+    let to = "target/tests/molt-long-to"
+    fs_remove(to) else |_| {}
+    let sink = fs_create(to) else |_| { -1 }
+    assert(sink >= 0, "the output is made")
+    st.outs[0].fd = sink
+    var r = run.reader_new([copy path.bytes()], "sed")
+    run.stream(mut st, mut r, false)
+    fs_remove(path) else |_| {}
+    assert(st.status == 0 && st.line == 1, "the line is read")
+    run.finish(mut st)
+    fs_close(sink) else |_| {}
+    var at = 0
+    var right = true
+    let back = fs_open(to) else |_| { -1 }
+    assert(back >= 0, "the output is there")
+    var done = false
+    while !done {
+        let chunk = fs_read_chunk(back, 65536) else |_| {
+            done = true
+            List[byte]()
+        }
+        for b in chunk {
+            if at >= text.len || b != text[at] { right = false }
+            at += 1
+        }
+    }
+    fs_close(back) else |_| {}
+    fs_remove(to) else |_| {}
+    assert(at == text.len && right, "the line is written whole, every byte in its place: {at}")
+    assert(r.moved <= text.len, "once each: {r.moved} of {text.len}")
+}
