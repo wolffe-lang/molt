@@ -846,7 +846,6 @@ fn write_out(
     hi: int,
     newline: bool,
 ) -> () ! {fatal} {
-    if index == st.run_out { end_run(mut st, chunk) }
     put(mut st.outs[index], bytes, lo, hi, newline, st.sep) else |_| {
         write_failed(mut st, index)
         return fatal
