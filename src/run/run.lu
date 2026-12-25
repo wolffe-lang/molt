@@ -67,6 +67,9 @@ const FILE_BUFFER: int = 4096
 // bypasses its buffer.
 const DIRECT: int = 65536
 
+// A piece of a long line shorter than this is pushed onto the piece before it.
+const JOIN: int = 48
+
 // A run of lines at least this long is written from where it was read. A shorter one is
 // gathered: many small writes would cost more than the copy.
 const RUN: int = 4096
@@ -369,7 +372,6 @@ fn refill(mut r: Reader, mut chunk: List[byte], mut ps: Space) -> bool ! {fatal}
             return fatal
         },
     }
-    if !ps.own { r.moved += ps.hi - ps.lo }
     space_own(chunk, mut ps)
     chunk = read
     r.pos = 0
@@ -425,7 +427,8 @@ fn next_line(
         return true
     }
     // The line goes on past this read: only such a line is put together from pieces.
-    var line = chunk[start..chunk.len]
+    var pieces = [chunk[start..chunk.len]]
+    var size = chunk.len - start
     var newline = false
     ps.bytes = List[byte]()
     space_whole(mut ps)
@@ -434,12 +437,24 @@ fn next_line(
         if !refill(mut r, mut chunk, mut ps)? { break }
         let found = bytes_find(chunk, r.sep, 0) else -1
         let end = if found < 0 then chunk.len else found
-        append_range(mut line, chunk, 0, end)
+        size += end
         newline = found >= 0
         r.pos = if newline then end + 1 else end
+        if end < JOIN {
+            // Little more, as under -u, where a read is one byte.
+            append_range(mut pieces[pieces.len - 1], chunk, 0, end)
+        } else if newline {
+            (mut pieces).push(chunk[0..end])
+        } else {
+            // The whole chunk: handed over, not copied.
+            (mut pieces).push(chunk)
+            chunk = List[byte]()
+            r.pos = 0
+        }
     }
-    r.moved += line.len
-    r.consumed += line.len + (if newline then 1 else 0)
+    let line = joined(pieces, size)
+    r.moved += size
+    r.consumed += size + (if newline then 1 else 0)
     ps.bytes = line
     space_whole(mut ps)
     newline
@@ -669,6 +684,15 @@ fn new_stream(mut st: Run) {
         st.ends[i] = 0
         i += 1
     }
+}
+
+// The pieces as one list, `size` bytes long.
+fn joined(pieces: List[List[byte]], size: int) -> List[byte] {
+    if pieces.len == 1 { return copy pieces[0] }
+    var all = List[byte]()
+    (mut all).reserve(size)
+    for p in pieces { append_range(mut all, p, 0, p.len) }
+    all
 }
 
 fn append_range(mut out: List[byte], b: List[byte], lo: int, hi: int) {
@@ -1155,7 +1179,6 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
         region turn {
             var work = workspaces(st)
             var chunk = copy r.carry
-            r.moved += chunk.len
             r.pos = 0
             (mut r.carry).reset()
             let start = r.consumed
