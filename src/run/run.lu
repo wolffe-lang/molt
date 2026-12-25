@@ -1001,7 +1001,7 @@ fn commands(
             if st.prog.commands[i].name == ch('{') { i = st.prog.commands[i].jump }
         } else {
             let cmd = copy st.prog.commands[i]
-            let n = cmd.name
+            let n = if cmd.name == ch('d') then ch('p') else cmd.name
             if n == ch('p') {
                 write_space(mut st, out, chunk, ps, st.newline)?
             } else if n == ch('d') {
