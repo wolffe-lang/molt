@@ -32,6 +32,9 @@ section field:
   inside an alternation, empty matches under `g` and a number flag, the next
   literal right where a search resumes, and a pattern space holding every byte
   value.
+- `chunk-edge.jsonl`: files longer than one 65,536-byte read, with a read's edge
+  between two lines, inside a line, right before a newline, and with one line
+  over several reads that ends without a newline.
 - `nested-repeat.jsonl`: which submatches `\1` to `\9` stand for when a repeat
   sits inside another repeat: copies with no minimum, a loop that took an
   empty iteration of a loop inside it, empty branches of an alternation, a
