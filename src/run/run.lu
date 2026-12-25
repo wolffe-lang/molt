@@ -28,6 +28,7 @@ pub struct Out {
     error: int,
     /// Bytes gathered for a write one at a time (the tests read it).
     copied: int,
+    flushed: bool,
 }
 
 /// An output on descriptor `fd`, nothing buffered yet.
@@ -42,6 +43,7 @@ pub fn out_new(fd: int) -> Out {
         held: 0,
         error: -1,
         copied: 0,
+        flushed: false,
     }
 }
 
@@ -57,6 +59,7 @@ pub fn out_file(fd: int, name: str) -> Out {
         held: 0,
         error: -1,
         copied: 0,
+        flushed: false,
     }
 }
 
@@ -77,6 +80,12 @@ const RUN: int = 4096
 /// Write what is buffered; `io` when the write fails, or one before it did.
 pub fn flush(mut o: Out) -> () ! {io} {
     if o.error >= 0 { return io }
+    if o.name == "" && o.flushed {
+        (mut o.buf).reset()
+        o.held = 0
+        return
+    }
+    if o.name == "" && o.held > 0 { o.flushed = true }
     if o.buf.len > 0 {
         fs_write_chunk(o.fd, o.buf) else |_| { return io }
         (mut o.buf).reset()
@@ -142,7 +151,7 @@ fn stream_byte(mut o: Out, b: byte) {
 // already. Written before the buffer is full they may fail early; that is kept, and told
 // where the flush would have told it.
 fn put_run(mut o: Out, chunk: List[byte], lo: int, hi: int) {
-    if o.error >= 0 { return }
+    if o.error >= 0 || o.flushed { return }
     if hi - lo < RUN {
         o.copied += hi - lo
         append_range(mut o.buf, chunk, lo, hi)
