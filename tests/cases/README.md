@@ -39,6 +39,9 @@ section field:
   and shorter than a buffer, parted by each command that writes or changes a line;
   a last line without a newline; one line longer than any buffer; and a file-size
   limit met inside a run.
+- `output-bytes.jsonl`: the same with bytes that are not text (lone high bytes, NUL),
+  characters of two to four bytes, very short and empty lines, and one line over
+  many reads, with characters cut by a read, changed at its start, inside and end.
 - `nested-repeat.jsonl`: which submatches `\1` to `\9` stand for when a repeat
   sits inside another repeat: copies with no minimum, a loop that took an
   empty iteration of a loop inside it, empty branches of an alternation, a
