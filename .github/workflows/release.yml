@@ -13,8 +13,8 @@ jobs:
     needs: gate
     permissions:
       contents: write
-    uses: wolffe-lang/homebrew-wolf/.github/workflows/tool-release.yml@3b8c9e75c6b10a919714a19952b8482d4546dfd9
+    uses: wolffe-lang/homebrew-wolf/.github/workflows/tool-release.yml@3c268d737dc3080707638f54740cc941df4c654e
     with:
       config: .github/release.json
-      infrastructure-revision: 3b8c9e75c6b10a919714a19952b8482d4546dfd9
+      infrastructure-revision: 3c268d737dc3080707638f54740cc941df4c654e
       tested-sha: ${{ needs.gate.outputs.tested-sha }}
