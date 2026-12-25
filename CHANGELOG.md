@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Release archives carry `THIRD-PARTY-NOTICES`: the licences of the code every program built with wolf contains. It also has Unicode's, for the character tables.
+
 ## 0.1.1 — 2026-12-18
 
 - Bring four more nested-repeat capture cases into agreement with GNU sed:
