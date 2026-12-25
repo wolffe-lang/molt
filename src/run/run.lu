@@ -134,6 +134,9 @@ pub struct Reader {
     eof: bool,
     /// Bytes handed out as lines so far (a turn ends after enough of them).
     consumed: int,
+    /// Bytes copied from one list to another on the way from a read to a line (the
+    /// tests read it).
+    moved: int,
     status: int,
     program: str,
     /// The byte that ends a line: newline, or NUL under -z.
@@ -155,6 +158,7 @@ pub fn reader_new(names: List[List[byte]], program: str) -> Reader {
         pos: 0,
         eof: true,
         consumed: 0,
+        moved: 0,
         status: 0,
         program: program,
         sep: 10 as byte,
@@ -258,10 +262,12 @@ fn refill(mut r: Reader) -> bool ! {fatal} {
     // in place, through a copy made in the turn's region.
     if r.pos > 0 {
         let rest = r.buf[r.pos..r.buf.len]
+        r.moved += rest.len
         (mut r.buf).reset()
         for b in rest { (mut r.buf).push(b) }
         r.pos = 0
     }
+    r.moved += chunk.len
     for b in chunk { (mut r.buf).push(b) }
     true
 }
@@ -297,12 +303,14 @@ fn next_line(mut r: Reader, separate: bool, mut line: List[byte]) -> bool ! {end
         if i < r.buf.len {
             line = r.buf[r.pos..i]
             r.consumed += i + 1 - r.pos
+            r.moved += i - r.pos
             r.pos = i + 1
             return true
         }
         if !refill(mut r)? {
             line = r.buf[r.pos..r.buf.len]
             r.consumed += r.buf.len - r.pos
+            r.moved += r.buf.len - r.pos
             r.pos = r.buf.len
             return false
         }
