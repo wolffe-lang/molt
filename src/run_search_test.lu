@@ -1,0 +1,66 @@
+//! member: false
+
+// How many bytes the searches of a run read one at a time. A literal is looked for by the
+// library's byte scan, which reads a chunk once whatever its lines are; only where the scan stops
+// is there something to compare. And a line in its chunk is known to hold no newline.
+use run
+use script
+
+const LINES: int = 1200
+
+// Lines of 60 to 66 bytes; `needle 7` in one of eight, `#` first in one of nine.
+fn write_lines(path: str) -> int {
+    var text = List[byte]()
+    for i in 0..LINES {
+        let first = if i % 9 == 0 then "# " else "ab"
+        let word = if i % 8 == 0 then "needle 7" else "nothing"
+        for b in "{first} {i} plain words that fill a line {word} and more of them to its end\n".
+            bytes() {
+            (mut text).push(b)
+        }
+    }
+    fs_remove(path) else |_| {}
+    let fd = fs_create(path) else |_| { -1 }
+    assert(fd >= 0, "the input is made")
+    fs_write_chunk(fd, text) else |_| { assert(false, "the input is written") }
+    fs_close(fd) else |_| {}
+    text.len
+}
+
+fn stepped(text: str, path: str) -> int {
+    var failure = script.failure_new()
+    let prog = script.parse([copy text.bytes()], mut failure) else |_| {
+        assert(false, "the script parses")
+        return -1
+    }
+    var st = run.run_new(take prog, true, false, "sed", false, false)
+    var r = run.reader_new([copy path.bytes()], "sed")
+    run.stream(mut st, mut r, false)
+    assert(st.status == 0 && st.line == LINES, "every line is read")
+    st.stepped
+}
+
+fn main() {
+    let path = "target/tests/molt-search"
+    let size = write_lines(path)
+    let scripts = [
+        ("/needle/d", 4),
+        ("s/needle/x/", 4),
+        ("s/NEEDLE/x/Ig", 4),
+        ("s/zyzzyva/x/", 16),
+        ("/^#/d", 16),
+        ("/needle [0-9]/d", 2),
+        ("$!N;s/\\n/+/", 4),
+    ]
+    var bad = 0
+    for (text, part) in scripts {
+        let n = stepped(text, path)
+        let ok = n * part <= size
+        print(
+            "{text}: {n} bytes one at a time, of {size}{if ok then "" else ": more than one in {part}"}",
+        )
+        if !ok { bad += 1 }
+    }
+    fs_remove(path) else |_| {}
+    assert(bad == 0, "the searches do not read every byte: {bad} of {scripts.len} do")
+}
