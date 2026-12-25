@@ -539,6 +539,8 @@ pub struct Run {
     unbuffered: bool,
     /// How many outputs were looked at as a chunk was let go (the tests read it).
     visits: int,
+    /// Bytes the searches read one at a time (the tests read it).
+    stepped: int,
 }
 
 fn regex_for(mut st: Run, index: int) -> int {
@@ -1209,6 +1211,7 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
                 }
             }
             end_run(mut st, chunk)
+            for w in work { st.stepped += w.stepped }
             if stopped { return fatal }
             if !done {
                 append_range(mut r.carry, chunk, r.pos, chunk.len)
@@ -1335,6 +1338,7 @@ pub fn run_new(
         sep: if null_data then 0 as byte else 10 as byte,
         unbuffered: unbuffered,
         visits: 0,
+        stepped: 0,
     }
     var i = 0
     while i < st.prog.commands.len {
