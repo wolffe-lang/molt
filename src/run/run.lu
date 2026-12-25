@@ -129,8 +129,10 @@ pub struct Reader {
     fd: int,
     /// The open file's index in names, or -1.
     current: int,
-    buf: List[byte],
+    /// Where the unread bytes of the turn's chunk start.
     pos: int,
+    /// The bytes a turn read and did not take, for the next turn.
+    carry: List[byte],
     eof: bool,
     /// Bytes handed out as lines so far (a turn ends after enough of them).
     consumed: int,
@@ -154,8 +156,8 @@ pub fn reader_new(names: List[List[byte]], program: str) -> Reader {
         next: 0,
         fd: -1,
         current: -1,
-        buf: List[byte](),
         pos: 0,
+        carry: List[byte](),
         eof: true,
         consumed: 0,
         moved: 0,
@@ -199,6 +201,40 @@ pub fn eprint_name(program: str, before: str, name: List[byte], reason: str) {
     fs_write_chunk(2, line) else |_| {}
 }
 
+/// The pattern space: a line still in the chunk it was read in, or bytes of its own.
+/// Reading a line copies nothing while the line lies inside one read, and a line no
+/// command changes is searched and printed where it is. A line in the chunk is made
+/// the space's own before the chunk is let go (`refill`) or its bytes change.
+struct Space {
+    /// The space's own bytes, when `own`; its text is lo..hi of these, or of the chunk.
+    bytes: List[byte],
+    own: bool,
+    lo: int,
+    hi: int,
+}
+
+fn space_new() -> Space {
+    Space { bytes: List[byte](), own: true, lo: 0, hi: 0 }
+}
+
+// The space is all of its own bytes, just stored.
+fn space_whole(mut ps: Space) {
+    ps.own = true
+    ps.lo = 0
+    ps.hi = ps.bytes.len
+}
+
+// Make the space's text its own, all of `ps.bytes`, so that it can change.
+fn space_own(chunk: List[byte], mut ps: Space) {
+    if !ps.own {
+        ps.bytes = chunk[ps.lo..ps.hi]
+        space_whole(mut ps)
+    } else if ps.lo > 0 {
+        ps.bytes = ps.bytes[ps.lo..ps.hi]
+        space_whole(mut ps)
+    }
+}
+
 fn close_current(mut r: Reader) {
     if r.fd > 0 { fs_close(r.fd) else |_| {} }
     r.fd = -1
@@ -206,7 +242,7 @@ fn close_current(mut r: Reader) {
 
 // Open the next file; false when none is left. A file that cannot be opened
 // is reported and skipped.
-fn open_next(mut r: Reader) -> bool {
+fn open_next(mut r: Reader, mut chunk: List[byte]) -> bool {
     close_current(mut r)
     while r.next < r.names.len {
         let index = r.next
@@ -233,7 +269,7 @@ fn open_next(mut r: Reader) -> bool {
             if r.fd < 0 { continue }
         }
         r.current = index
-        (mut r.buf).reset()
+        chunk = List[byte]()
         r.pos = 0
         r.eof = false
         return true
@@ -242,10 +278,12 @@ fn open_next(mut r: Reader) -> bool {
     false
 }
 
-// Read more of the open file; false at its end. A read error stops the run.
-fn refill(mut r: Reader) -> bool ! {fatal} {
+// Read more of the open file, once the chunk is all taken; false at its end. A read
+// error stops the run. The new bytes replace the chunk, so a pattern space still in
+// the old one is given its bytes first.
+fn refill(mut r: Reader, mut chunk: List[byte], mut ps: Space) -> bool ! {fatal} {
     if r.eof { return false }
-    let chunk = fs_read_chunk(r.fd, if r.unbuffered then 1 else 65536) else |e| match e {
+    let read = fs_read_chunk(r.fd, if r.unbuffered then 1 else 65536) else |e| match e {
         eof => {
             r.eof = true
             return false
@@ -258,68 +296,80 @@ fn refill(mut r: Reader) -> bool ! {fatal} {
             return fatal
         },
     }
-    // The buffer outlives each turn's region: the unread bytes move to its front
-    // in place, through a copy made in the turn's region.
-    if r.pos > 0 {
-        let rest = r.buf[r.pos..r.buf.len]
-        r.moved += rest.len
-        (mut r.buf).reset()
-        for b in rest { (mut r.buf).push(b) }
-        r.pos = 0
-    }
-    r.moved += chunk.len
-    for b in chunk { (mut r.buf).push(b) }
+    if !ps.own { r.moved += ps.hi - ps.lo }
+    space_own(chunk, mut ps)
+    chunk = read
+    r.pos = 0
     true
 }
 
-/// Whether the open file has another byte.
-pub fn more_in_file(mut r: Reader) -> bool ! {fatal} {
+// Whether the open file has another byte.
+fn more_in_file(mut r: Reader, mut chunk: List[byte], mut ps: Space) -> bool ! {fatal} {
     if r.current < 0 { return false }
-    while r.pos >= r.buf.len {
-        if !refill(mut r)? { return false }
+    while r.pos >= chunk.len {
+        if !refill(mut r, mut chunk, mut ps)? { return false }
     }
     true
 }
 
-/// Whether any input is left, opening later files to see.
-pub fn more_anywhere(mut r: Reader) -> bool ! {fatal} {
+// Whether any input is left, opening later files to see.
+fn more_anywhere(mut r: Reader, mut chunk: List[byte], mut ps: Space) -> bool ! {fatal} {
     loop {
-        if more_in_file(mut r)? { return true }
-        if !open_next(mut r) { return false }
+        if more_in_file(mut r, mut chunk, mut ps)? { return true }
+        // The next file's bytes replace the chunk's.
+        space_own(chunk, mut ps)
+        if !open_next(mut r, mut chunk) { return false }
     }
 }
 
-/// The next line of the stream and whether it ended with a newline. `end` when
-/// the input is over (with `separate`, when the open file is).
-fn next_line(mut r: Reader, separate: bool, mut line: List[byte]) -> bool ! {end, fatal} {
+// The next line of the stream into ps, and whether it ended with a newline. `end`
+// when the input is over (with `separate`, when the open file is). What ps held is
+// gone: a caller that still needs it keeps it elsewhere.
+fn next_line(mut r: Reader, mut chunk: List[byte], separate: bool, mut ps: Space) -> bool ! {
+    end,
+    fatal,
+} {
     if separate {
-        if !more_in_file(mut r)? { return end }
-    } else if !more_anywhere(mut r)? {
+        if !more_in_file(mut r, mut chunk, mut ps)? { return end }
+    } else if !more_anywhere(mut r, mut chunk, mut ps)? {
         return end
     }
-    loop {
-        var i = r.pos
-        while i < r.buf.len && r.buf[i] != r.sep { i += 1 }
-        if i < r.buf.len {
-            line = r.buf[r.pos..i]
-            r.consumed += i + 1 - r.pos
-            r.moved += i - r.pos
-            r.pos = i + 1
-            return true
-        }
-        if !refill(mut r)? {
-            line = r.buf[r.pos..r.buf.len]
-            r.consumed += r.buf.len - r.pos
-            r.moved += r.buf.len - r.pos
-            r.pos = r.buf.len
-            return false
-        }
+    let start = r.pos
+    let at = bytes_find(chunk, r.sep, start) else -1
+    if at >= 0 {
+        ps.own = false
+        ps.lo = start
+        ps.hi = at
+        r.consumed += at + 1 - start
+        r.pos = at + 1
+        return true
     }
+    // The line goes on past this read: only such a line is put together from pieces.
+    var line = chunk[start..chunk.len]
+    var newline = false
+    ps.bytes = List[byte]()
+    space_whole(mut ps)
+    r.pos = chunk.len
+    while !newline {
+        if !refill(mut r, mut chunk, mut ps)? { break }
+        let found = bytes_find(chunk, r.sep, 0) else -1
+        let end = if found < 0 then chunk.len else found
+        append_range(mut line, chunk, 0, end)
+        newline = found >= 0
+        r.pos = if newline then end + 1 else end
+    }
+    r.moved += line.len
+    r.consumed += line.len + (if newline then 1 else 0)
+    ps.bytes = line
+    space_whole(mut ps)
+    newline
 }
 
 /// Move to the next file with `separate`; false when none is left.
 pub fn next_file(mut r: Reader) -> bool {
-    open_next(mut r)
+    (mut r.carry).reset()
+    var none = List[byte]()
+    open_next(mut r, mut none)
 }
 
 /// The message for the one window molt cannot search: a pattern space holding
@@ -398,12 +448,21 @@ fn workspaces(st: Run) -> List[re.SedWork] {
     out
 }
 
-fn regex_matches(mut st: Run, mut work: List[re.SedWork], index: int, ps: List[byte]) -> bool ! {
-    fatal,
-} {
+fn regex_matches(
+    mut st: Run,
+    mut work: List[re.SedWork],
+    index: int,
+    chunk: List[byte],
+    ps: Space,
+) -> bool ! {fatal} {
     let k = regex_for(mut st, index)
     if k < 0 { return false }
-    re.sed_matches(st.regexes[k], mut work[k], ps, 0, ps.len) else |_| {
+    let found = if ps.own {
+        re.sed_matches(st.regexes[k], mut work[k], ps.bytes, ps.lo, ps.hi)
+    } else {
+        re.sed_matches(st.regexes[k], mut work[k], chunk, ps.lo, ps.hi)
+    }
+    found else |_| {
         eprint(unsupported_message(st.program))
         st.status = 4
         return fatal
@@ -417,15 +476,21 @@ fn step_matches(a: script.Addr, line: int) -> bool {
 // Whether the line last read is the last of its stream (of its file under -s
 // and -i). Asked only when a command needs it: under -u that reads one byte
 // ahead, as GNU sed does for `$`.
-fn at_last(mut st: Run, mut r: Reader, separate: bool) -> bool ! {fatal} {
+fn at_last(
+    mut st: Run,
+    mut r: Reader,
+    mut chunk: List[byte],
+    separate: bool,
+    mut ps: Space,
+) -> bool ! {fatal} {
     var more = false
     if separate {
-        more = more_in_file(mut r) else |_| {
+        more = more_in_file(mut r, mut chunk, mut ps) else |_| {
             st.status = 4
             return fatal
         }
     } else {
-        more = more_anywhere(mut r) else |_| {
+        more = more_anywhere(mut r, mut chunk, mut ps) else |_| {
             st.status = 4
             return fatal
         }
@@ -437,15 +502,16 @@ fn address_matches(
     mut st: Run,
     mut r: Reader,
     mut work: List[re.SedWork],
+    mut chunk: List[byte],
     separate: bool,
     a: script.Addr,
-    ps: List[byte],
+    mut ps: Space,
 ) -> bool ! {fatal} {
     let line = st.line
     if a.kind == script.LINE { return line == a.line }
     if a.kind == script.STEP { return step_matches(a, line) }
-    if a.kind == script.LAST { return at_last(mut st, mut r, separate)? }
-    if a.kind == script.REGEX { return regex_matches(mut st, mut work, a.regex, ps)? }
+    if a.kind == script.LAST { return at_last(mut st, mut r, mut chunk, separate, mut ps)? }
+    if a.kind == script.REGEX { return regex_matches(mut st, mut work, a.regex, chunk, ps)? }
     true
 }
 
@@ -476,9 +542,10 @@ fn selected(
     mut st: Run,
     mut r: Reader,
     mut work: List[re.SedWork],
+    mut chunk: List[byte],
     separate: bool,
     i: int,
-    ps: List[byte],
+    mut ps: Space,
 ) -> bool ! {fatal} {
     let cmd = copy st.prog.commands[i]
     let line = st.line
@@ -486,16 +553,16 @@ fn selected(
     if cmd.a1.kind == script.NONE {
         hit = true
     } else if cmd.a2.kind == script.NONE {
-        hit = address_matches(mut st, mut r, mut work, separate, cmd.a1, ps)?
+        hit = address_matches(mut st, mut r, mut work, mut chunk, separate, cmd.a1, mut ps)?
     } else if st.active[i] {
         hit = true
         let k = cmd.a2.kind
         if k == script.LINE || k == script.PLUS || k == script.MULT {
             if line >= st.ends[i] { st.active[i] = false }
-        } else if address_matches(mut st, mut r, mut work, separate, cmd.a2, ps)? {
+        } else if address_matches(mut st, mut r, mut work, mut chunk, separate, cmd.a2, mut ps)? {
             st.active[i] = false
         }
-    } else if address_matches(mut st, mut r, mut work, separate, cmd.a1, ps)? {
+    } else if address_matches(mut st, mut r, mut work, mut chunk, separate, cmd.a1, mut ps)? {
         hit = true
         st.active[i] = range_starts(mut st, i, cmd.a2, line)
     }
@@ -524,20 +591,44 @@ fn append_range(mut out: List[byte], b: List[byte], lo: int, hi: int) {
     }
 }
 
-// Replace in ps; true when a replacement was made. An empty match right after
-// the previous match is skipped (its byte is copied and the search moves on),
-// and a number flag counts matches the same way.
+// Replace in the pattern space; true when a replacement was made.
 fn substitute(
     mut st: Run,
     mut work: List[re.SedWork],
     s: script.Subst,
-    mut ps: List[byte],
+    chunk: List[byte],
+    mut ps: Space,
+) -> bool ! {fatal} {
+    var out = List[byte]()
+    let replaced = if ps.own {
+        replace_in(mut st, mut work, s, ps.bytes, ps.lo, ps.hi, mut out)?
+    } else {
+        replace_in(mut st, mut work, s, chunk, ps.lo, ps.hi, mut out)?
+    }
+    if replaced {
+        ps.bytes = out
+        space_whole(mut ps)
+    }
+    replaced
+}
+
+// `text` lo..hi with the replacements made, into out; false, and out empty, when
+// there is none to make. An empty match right after the previous match is skipped
+// (its byte is copied and the search moves on), and a number flag counts matches
+// the same way.
+fn replace_in(
+    mut st: Run,
+    mut work: List[re.SedWork],
+    s: script.Subst,
+    text: List[byte],
+    lo: int,
+    hi: int,
+    mut out: List[byte],
 ) -> bool ! {fatal} {
     let k = regex_for(mut st, s.regex)
     if k < 0 { return false }
-    var out = List[byte]()
-    var copied = 0
-    var from = 0
+    var copied = lo
+    var from = lo
     var previous = -1
     var count = 0
     var replaced = false
@@ -547,14 +638,14 @@ fn substitute(
     // line under `g`).
     var caps = List[int]()
     // The pattern space does not change until the loop ends: choose its compile once.
-    let choice = re.sed_choose(st.regexes[k], mut work[k], ps, 0, ps.len)
-    while from <= ps.len {
+    let choice = re.sed_choose(st.regexes[k], mut work[k], text, lo, hi)
+    while from <= hi {
         let span = re.sed_span(
             st.regexes[k],
             mut work[k],
-            ps,
-            0,
-            ps.len,
+            text,
+            lo,
+            hi,
             from,
             choice,
         ) else |e| match e {
@@ -574,10 +665,10 @@ fn substitute(
             // Room for a result as long as the pattern space, at the first replacement:
             // grown a doubling at a time, it would leave each outgrown buffer in the
             // turn's region until the turn ends.
-            if !replaced { (mut out).reserve(ps.len) }
-            append_range(mut out, ps, copied, span.lo)
+            if !replaced { (mut out).reserve(hi - lo) }
+            append_range(mut out, text, copied, span.lo)
             if groups {
-                caps = re.sed_captures(st.regexes[k], ps, 0, ps.len, span) else |e| match e {
+                caps = re.sed_captures(st.regexes[k], text, lo, hi, span) else |e| match e {
                     steps => {
                         eprint(captures_message(st.program))
                         st.status = 4
@@ -592,11 +683,11 @@ fn substitute(
             }
             for piece in s.pieces {
                 if piece.group == 0 {
-                    append_range(mut out, ps, span.lo, span.hi)
+                    append_range(mut out, text, span.lo, span.hi)
                 } else if piece.group > 0 {
-                    let lo = caps[2 * piece.group]
-                    let hi = caps[2 * piece.group + 1]
-                    if lo >= 0 && hi >= lo { append_range(mut out, ps, lo, hi) }
+                    let a = caps[2 * piece.group]
+                    let b = caps[2 * piece.group + 1]
+                    if a >= 0 && b >= a { append_range(mut out, text, a, b) }
                 } else {
                     for b in piece.literal { (mut out).push(b) }
                 }
@@ -608,10 +699,7 @@ fn substitute(
         previous = span.hi
         from = if span.hi == span.lo then span.hi + 1 else span.hi
     }
-    if replaced {
-        append_range(mut out, ps, copied, ps.len)
-        ps = out
-    }
+    if replaced { append_range(mut out, text, copied, hi) }
     replaced
 }
 
@@ -627,12 +715,34 @@ fn write_failed(mut st: Run, index: int) {
     st.status = 4
 }
 
-fn write_out(mut st: Run, index: int, ps: List[byte], newline: bool) -> () ! {fatal} {
-    put(mut st.outs[index], ps, 0, ps.len, newline, st.sep) else |_| {
+fn write_out(mut st: Run, index: int, bytes: List[byte], lo: int, hi: int, newline: bool) -> () ! {
+    fatal,
+} {
+    put(mut st.outs[index], bytes, lo, hi, newline, st.sep) else |_| {
         write_failed(mut st, index)
         return fatal
     }
     flush_unbuffered(mut st, index)?
+}
+
+// Write the pattern space as a line.
+fn write_space(mut st: Run, index: int, chunk: List[byte], ps: Space, newline: bool) -> () ! {
+    fatal,
+} {
+    if ps.own {
+        write_out(mut st, index, ps.bytes, ps.lo, ps.hi, newline)?
+    } else {
+        write_out(mut st, index, chunk, ps.lo, ps.hi, newline)?
+    }
+}
+
+// Append the pattern space's text to out.
+fn append_space(mut out: List[byte], chunk: List[byte], ps: Space) {
+    if ps.own {
+        append_range(mut out, ps.bytes, ps.lo, ps.hi)
+    } else {
+        append_range(mut out, chunk, ps.lo, ps.hi)
+    }
 }
 
 fn write_text(mut st: Run, index: int, text: List[byte]) -> () ! {fatal} {
@@ -689,9 +799,14 @@ const STOP_QUIET: int = 4
 
 // Read the stream's next line into ps, and note its number and whether it
 // ended with a newline. False at the end of the stream.
-fn read(mut st: Run, mut r: Reader, separate: bool, mut ps: List[byte]) -> bool ! {fatal} {
-    var line = List[byte]()
-    let newline = next_line(mut r, separate, mut line) else |e| match e {
+fn read(
+    mut st: Run,
+    mut r: Reader,
+    mut chunk: List[byte],
+    separate: bool,
+    mut ps: Space,
+) -> bool ! {fatal} {
+    let newline = next_line(mut r, mut chunk, separate, mut ps) else |e| match e {
         end => { return false },
         fatal => {
             st.status = 4
@@ -701,18 +816,14 @@ fn read(mut st: Run, mut r: Reader, separate: bool, mut ps: List[byte]) -> bool 
     st.line += 1
     st.newline = newline
     st.replaced = false
-    ps = line
     true
 }
 
 // The first line end (newline, NUL under -z) in ps, or -1.
-fn first_newline(st: Run, ps: List[byte]) -> int {
-    var k = 0
-    while k < ps.len {
-        if ps[k] == st.sep { return k }
-        k += 1
-    }
-    -1
+// Only a space of its own holds one: a line in its chunk ends before its newline.
+fn first_newline(st: Run, ps: Space) -> int {
+    if !ps.own { return -1 }
+    bytes_find(ps.bytes, st.sep, ps.lo) else -1
 }
 
 // Run the commands on ps once; how the cycle ends.
@@ -720,28 +831,31 @@ fn commands(
     mut st: Run,
     mut r: Reader,
     mut work: List[re.SedWork],
+    mut chunk: List[byte],
     separate: bool,
     out: int,
-    mut ps: List[byte],
+    mut ps: Space,
 ) -> int ! {fatal} {
     var i = 0
     while i < st.prog.commands.len {
-        if !selected(mut st, mut r, mut work, separate, i, ps)? {
+        if !selected(mut st, mut r, mut work, mut chunk, separate, i, mut ps)? {
             // A block not selected is passed over whole: on from its `}`.
             if st.prog.commands[i].name == ch('{') { i = st.prog.commands[i].jump }
         } else {
             let cmd = copy st.prog.commands[i]
             let n = cmd.name
             if n == ch('p') {
-                write_out(mut st, out, ps, st.newline)?
+                write_space(mut st, out, chunk, ps, st.newline)?
             } else if n == ch('d') {
                 return DELETE
             } else if n == ch('s') {
                 let s = copy st.prog.substs[cmd.subst]
-                if substitute(mut st, mut work, s, mut ps)? {
+                if substitute(mut st, mut work, s, chunk, mut ps)? {
                     st.replaced = true
-                    if s.print { write_out(mut st, out, ps, st.newline)? }
-                    if s.wfile >= 0 { write_out(mut st, st.wouts[s.wfile], ps, st.newline)? }
+                    if s.print { write_space(mut st, out, chunk, ps, st.newline)? }
+                    if s.wfile >= 0 {
+                        write_space(mut st, st.wouts[s.wfile], chunk, ps, st.newline)?
+                    }
                 }
             } else if n == ch('b') || n == ch('t') && st.replaced {
                 if n == ch('t') { st.replaced = false }
@@ -765,60 +879,71 @@ fn commands(
             } else if n == ch('=') {
                 var number = List[byte]()
                 for b in "{st.line}".bytes() { (mut number).push(b) }
-                write_out(mut st, out, number, true)?
+                write_out(mut st, out, number, 0, number.len, true)?
             } else if n == ch('h') {
                 (mut st.hold).reset()
-                append_range(mut st.hold, ps, 0, ps.len)
+                append_space(mut st.hold, chunk, ps)
                 st.hold_newline = st.newline
             } else if n == ch('H') {
                 (mut st.hold).push(st.sep)
-                append_range(mut st.hold, ps, 0, ps.len)
+                append_space(mut st.hold, chunk, ps)
                 st.hold_newline = st.newline
             } else if n == ch('g') {
-                ps = copy st.hold
+                ps.bytes = copy st.hold
+                space_whole(mut ps)
                 st.newline = st.hold_newline
             } else if n == ch('G') {
-                (mut ps).push(st.sep)
-                append_range(mut ps, st.hold, 0, st.hold.len)
+                space_own(chunk, mut ps)
+                (mut ps.bytes).push(st.sep)
+                append_range(mut ps.bytes, st.hold, 0, st.hold.len)
+                ps.hi = ps.bytes.len
                 st.newline = st.hold_newline
             } else if n == ch('x') {
                 let held = copy st.hold
                 (mut st.hold).reset()
-                append_range(mut st.hold, ps, 0, ps.len)
-                ps = held
+                append_space(mut st.hold, chunk, ps)
+                ps.bytes = held
+                space_whole(mut ps)
                 let held_newline = st.hold_newline
                 st.hold_newline = st.newline
                 st.newline = held_newline
             } else if n == ch('n') {
-                if at_last(mut st, mut r, separate)? {
+                if at_last(mut st, mut r, mut chunk, separate, mut ps)? {
                     return if st.posix then STOP_QUIET else STOP
                 }
-                if !st.quiet { write_out(mut st, out, ps, st.newline)? }
+                if !st.quiet { write_space(mut st, out, chunk, ps, st.newline)? }
                 dump_appends(mut st, out)?
-                if !read(mut st, mut r, separate, mut ps)? { return STOP_QUIET }
+                if !read(mut st, mut r, mut chunk, separate, mut ps)? { return STOP_QUIET }
             } else if n == ch('N') {
-                if at_last(mut st, mut r, separate)? {
+                if at_last(mut st, mut r, mut chunk, separate, mut ps)? {
                     return if st.posix then STOP_QUIET else STOP
                 }
                 dump_appends(mut st, out)?
-                var next = List[byte]()
-                if !read(mut st, mut r, separate, mut next)? { return STOP }
-                (mut ps).push(st.sep)
-                append_range(mut ps, next, 0, next.len)
+                // The next line may come with a new chunk: this one is kept first.
+                space_own(chunk, mut ps)
+                var next = space_new()
+                if !read(mut st, mut r, mut chunk, separate, mut next)? { return STOP }
+                (mut ps.bytes).push(st.sep)
+                append_space(mut ps.bytes, chunk, next)
+                ps.hi = ps.bytes.len
             } else if n == ch('D') {
                 let k = first_newline(st, ps)
                 if k < 0 { return DELETE }
-                ps = ps[k + 1..ps.len]
+                ps.lo = k + 1
                 return RESTART
             } else if n == ch('P') {
                 let k = first_newline(st, ps)
-                let end = if k < 0 then ps.len else k
-                write_out(mut st, out, ps[0..end], if k < 0 then st.newline else true)?
+                if k < 0 {
+                    write_space(mut st, out, chunk, ps, st.newline)?
+                } else {
+                    write_out(mut st, out, ps.bytes, ps.lo, k, true)?
+                }
             } else if n == ch('y') {
                 let map = copy st.prog.maps[cmd.map]
+                space_own(chunk, mut ps)
                 var k = 0
-                while k < ps.len {
-                    ps[k] = map[ps[k] as int]
+                while k < ps.bytes.len {
+                    ps.bytes[k] = map[ps.bytes[k] as int]
                     k += 1
                 }
             }
@@ -831,15 +956,23 @@ fn commands(
 // Run the script over one stream until it or a `q` ends: each cycle reads a
 // line (unless `D` restarted it), runs the commands and prints the pattern
 // space unless -n or the commands said otherwise.
-// A turn: the cycles one region holds, at most this many, or until about
-// TURN_BYTES of input are read. Each turn's region frees everything its cycles
-// made (lines, pieces of substitutions, workspaces); what lasts from cycle to
+// A turn: the cycles one region holds. Its region frees everything its cycles made
+// (the chunks read, pieces of substitutions, workspaces); what lasts from cycle to
 // cycle (the hold space, the append queue, the pattern space `D` keeps, the
-// reader's and the outputs' buffers) is emptied and refilled in place, so it
-// grows only to the largest it has held.
-const TURN_CYCLES: int = 4096
-
+// outputs' buffers) is emptied and refilled in place, so it grows only to the
+// largest it has held. A turn ends once it has read or made enough, at a place
+// where little of its chunk is left over: what is left is copied to the next turn.
 const TURN_BYTES: int = 262144
+
+// Bytes left in a chunk that are cheap to hand to the next turn.
+const TURN_REST: int = 1024
+
+// Whether a turn that has read `read` bytes and made about `made` ends here, with
+// `rest` bytes of its chunk not taken.
+fn turn_over(read: int, made: int, rest: int) -> bool {
+    if read < TURN_BYTES && made < TURN_BYTES { return false }
+    rest <= TURN_REST || read >= 4 * TURN_BYTES || made >= 2 * TURN_BYTES
+}
 
 fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} {
     // The pattern space `D` keeps for the next cycle, across a turn's end.
@@ -849,33 +982,44 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
     while !done {
         region turn {
             var work = workspaces(st)
-            var left = TURN_CYCLES
+            var chunk = copy r.carry
+            r.moved += chunk.len
+            r.pos = 0
+            (mut r.carry).reset()
             let start = r.consumed
-            while !done && left > 0 && r.consumed - start < TURN_BYTES {
-                left -= 1
-                var ps = List[byte]()
+            var made = 0
+            while !done && !turn_over(r.consumed - start, made, chunk.len - r.pos) {
+                var ps = space_new()
                 if reread {
-                    if !read(mut st, mut r, separate, mut ps)? {
+                    if !read(mut st, mut r, mut chunk, separate, mut ps)? {
                         done = true
                         break
                     }
                 } else {
-                    append_range(mut ps, kept, 0, kept.len)
+                    ps.bytes = copy kept
+                    space_whole(mut ps)
                 }
                 reread = true
-                let end = commands(mut st, mut r, mut work, separate, out, mut ps)?
+                let end = commands(mut st, mut r, mut work, mut chunk, separate, out, mut ps)?
                 if (end == NEXT || end == STOP) && !st.quiet {
-                    write_out(mut st, out, ps, st.newline)?
+                    write_space(mut st, out, chunk, ps, st.newline)?
                 }
-                if end == QUIT && !st.quiet { write_out(mut st, out, ps, true)? }
+                if end == QUIT && !st.quiet { write_space(mut st, out, chunk, ps, true)? }
                 // `D` goes on with the same cycle: what `a` queued waits for its end.
                 if end != RESTART { dump_appends(mut st, out)? }
                 if end == RESTART {
                     reread = false
                     (mut kept).reset()
-                    append_range(mut kept, ps, 0, ps.len)
+                    append_space(mut kept, chunk, ps)
                 }
                 if end == STOP || end == STOP_QUIET || end == QUIT { done = true }
+                // What a cycle leaves in the turn's region, roughly: each command's
+                // records, and a changed pattern space with what it grew from.
+                made += 64 * st.prog.commands.len + (if ps.own then 2 * ps.bytes.len else 0)
+            }
+            if !done {
+                append_range(mut r.carry, chunk, r.pos, chunk.len)
+                r.moved += chunk.len - r.pos
             }
         }
     }
