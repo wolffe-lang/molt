@@ -900,7 +900,6 @@ fn append_space(mut out: List[byte], chunk: List[byte], ps: Space) {
 }
 
 fn write_text(mut st: Run, index: int, chunk: List[byte], text: List[byte]) -> () ! {fatal} {
-    if index == st.run_out { end_run(mut st, chunk) }
     put_text(mut st.outs[index], text, st.sep) else |_| {
         write_failed(mut st, index)
         return fatal
