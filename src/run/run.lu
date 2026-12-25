@@ -21,16 +21,34 @@ pub struct Out {
     buffered: bool,
     /// The size of the write that failed, which GNU's message counts in items.
     failed: int,
+    /// Bytes gathered for a write one at a time (the tests read it).
+    copied: int,
 }
 
 /// An output on descriptor `fd`, nothing buffered yet.
 pub fn out_new(fd: int) -> Out {
-    Out { fd: fd, buf: List[byte](), missing: false, name: "", buffered: false, failed: 0 }
+    Out {
+        fd: fd,
+        buf: List[byte](),
+        missing: false,
+        name: "",
+        buffered: false,
+        failed: 0,
+        copied: 0,
+    }
 }
 
 /// A temporary -i file on descriptor `fd`, named `name` in messages.
 pub fn out_file(fd: int, name: str) -> Out {
-    Out { fd: fd, buf: List[byte](), missing: false, name: name, buffered: false, failed: 0 }
+    Out {
+        fd: fd,
+        buf: List[byte](),
+        missing: false,
+        name: name,
+        buffered: false,
+        failed: 0,
+        copied: 0,
+    }
 }
 
 // A temporary file's buffer, in bytes.
@@ -65,6 +83,7 @@ fn item(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
     }
     let space = if o.buffered then FILE_BUFFER - o.buf.len else 0
     if o.name == "" || hi - lo <= space {
+        o.copied += hi - lo
         var i = lo
         while i < hi {
             (mut o.buf).push(bytes[i])
@@ -73,6 +92,7 @@ fn item(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
         return
     }
     o.failed = hi - lo
+    o.copied += hi - lo
     let fill = lo + space
     var i = lo
     while i < fill {
