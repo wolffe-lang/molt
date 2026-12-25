@@ -818,8 +818,12 @@ fn replace_in(
 
 // Write the run in hand, if there is one. A failure waits in its output for the flush.
 fn end_run(mut st: Run, chunk: List[byte]) {
+    var i = 0
+    while i < st.outs.len {
+        st.visits += 1
+        i += 1
+    }
     if st.run_lo == st.run_hi { return }
-    st.visits += 1
     put_run(mut st.outs[st.run_out], chunk, st.run_lo, st.run_hi)
     st.run_lo = 0
     st.run_hi = 0
