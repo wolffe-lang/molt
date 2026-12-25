@@ -1,0 +1,91 @@
+//! member: false
+
+// How many bytes an output gathers one at a time. A long run of lines that no command changed is
+// one stretch of what was read, and can be written as it is.
+use run
+use script
+
+const LINE: int = 64
+
+fn lines(count: int, extra: int) -> List[byte] {
+    var text = List[byte]()
+    for _ in 0..extra { (mut text).push(120 as byte) }
+    for _ in 0..count {
+        for _ in 1..LINE { (mut text).push(120 as byte) }
+        (mut text).push(10 as byte)
+    }
+    text
+}
+
+fn write_file(path: str, text: List[byte]) {
+    fs_remove(path) else |_| {}
+    let fd = fs_create(path) else |_| { -1 }
+    assert(fd >= 0, "the input is made")
+    fs_write_chunk(fd, text) else |_| { assert(false, "the input is written") }
+    fs_close(fd) else |_| {}
+}
+
+fn same(a: List[byte], b: List[byte]) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len { if a[i] != b[i] { return false } }
+    true
+}
+
+fn read_file(path: str) -> List[byte] {
+    var out = List[byte]()
+    let fd = fs_open(path) else |_| { -1 }
+    assert(fd >= 0, "the output is there")
+    var done = false
+    while !done {
+        let chunk = fs_read_chunk(fd, 65536) else |_| {
+            done = true
+            List[byte]()
+        }
+        for b in chunk { (mut out).push(b) }
+    }
+    fs_close(fd) else |_| {}
+    out
+}
+
+const LINES: int = 1100
+
+// Run `text` over the file at `from` with its output in a file: what was gathered by bytes.
+fn gathered(text: str, from: str, to: str) -> int {
+    var failure = script.failure_new()
+    let prog = script.parse([copy text.bytes()], mut failure) else |_| {
+        assert(false, "the script parses")
+        return -1
+    }
+    var st = run.run_new(take prog, false, false, "sed", false, false)
+    fs_remove(to) else |_| {}
+    let fd = fs_create(to) else |_| { -1 }
+    assert(fd >= 0, "the output is made")
+    st.outs[0].fd = fd
+    var r = run.reader_new([copy from.bytes()], "sed")
+    run.stream(mut st, mut r, false)
+    run.finish(mut st)
+    fs_close(fd) else |_| {}
+    assert(st.status == 0, "the run ends well")
+    st.outs[0].copied
+}
+
+fn main() {
+    let from = "target/tests/molt-output-from"
+    let to = "target/tests/molt-output-to"
+    // One line is a byte longer, so a line lies across the edge of the reads.
+    let input = lines(LINES, 1)
+    write_file(from, input)
+    let all = gathered("", from, to)
+    assert(same(read_file(to), input), "every line is written")
+    let gaps = gathered("0~400d", from, to)
+    assert(read_file(to).len == input.len - 2 * LINE, "two lines are gone")
+    let changed = gathered("0~100s/x/y/", from, to)
+    let written = read_file(to)
+    assert(written.len == input.len && written[99 * LINE + 1] == 121 as byte, "line 100 is changed")
+    fs_remove(from) else |_| {}
+    fs_remove(to) else |_| {}
+    print("gathered by bytes, of {input.len}: all {all}, gaps {gaps}, changed {changed}")
+    assert(all <= 4 * LINE, "untouched lines are written as they were read")
+    assert(gaps <= 4 * LINE, "a deleted line only parts two runs")
+    assert(changed <= input.len / 10, "only the changed lines are gathered")
+}
