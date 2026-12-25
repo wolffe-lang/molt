@@ -857,7 +857,7 @@ fn write_out(
 // Write a line that lies in the chunk, by adding it to the run in hand or starting one.
 // Not for a temporary -i file, whose writes go as the C library's do, nor under -u.
 fn write_line(mut st: Run, index: int, chunk: List[byte], lo: int, hi: int) -> () ! {fatal} {
-    if index != st.run_out || lo != st.run_hi || st.run_lo == st.run_hi {
+    if index != st.run_out || st.run_lo == st.run_hi {
         end_run(mut st, chunk)
         st.run_out = index
         st.run_lo = lo
