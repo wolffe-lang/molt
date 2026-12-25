@@ -39,6 +39,9 @@ pub struct SedWork {
     other_byte: int,
     /// How many span searches this scratch has run (the tests read it).
     searches: int,
+    /// Bytes of the windows given to a search that reads them one at a time (the tests
+    /// read it).
+    stepped: int,
 }
 
 fn sed_options(extended: bool, icase: bool, terminator: byte) -> Options {
@@ -119,6 +122,7 @@ pub fn sed_work(r: SedRegex) -> SedWork {
         other_work: workspace_new(r.by_nul),
         other_byte: -1,
         searches: 0,
+        stepped: 0,
     }
 }
 
@@ -147,7 +151,11 @@ fn sed_absent(r: SedRegex, bytes: List[byte], lo: int, hi: int) -> int {
 
 // 1: the newline compile, 2: the NUL compile, 3: w.other, 0: none is exact here.
 fn sed_choice(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) -> int {
-    if r.newline_free && !sed_holds(bytes, lo, hi, 10 as byte) { return 1 }
+    if r.newline_free {
+        w.stepped += hi - lo
+        if !sed_holds(bytes, lo, hi, 10 as byte) { return 1 }
+    }
+    w.stepped += hi - lo
     if r.nul_free && !sed_holds(bytes, lo, hi, 0 as byte) { return 2 }
     let b = sed_absent(r, bytes, lo, hi)
     if b < 0 { return 0 }
@@ -270,6 +278,7 @@ pub fn sed_search_chosen(
     choice: int,
 ) -> Span ! SearchErrors {
     w.searches += 1
+    w.stepped += hi - from
     if choice == 1 {
         return find_span(
             r.by_newline,
@@ -343,6 +352,7 @@ pub fn sed_span(
     // recover the span. Its first member starts the leftmost match, and the
     // first nonmember ends the longest one. The chosen window has no newline.
     if choice == 1 && r.run_class >= 0 && w.by_newline.prefilters && !w.by_newline.literal_scan {
+        w.stepped += hi - from
         let base = r.run_class
         var start = if from < lo then lo else from
         while start < hi && !r.by_newline.classes[base + bytes[start] as int] { start += 1 }
@@ -357,6 +367,7 @@ pub fn sed_span(
     // literal_span skips empty matches, so a mere required substring (or a
     // union with an empty branch) is not enough.
     if choice == 1 && r.literal && w.by_newline.prefilters && !w.by_newline.literal_scan {
+        w.stepped += hi - from
         let hit = literal_span(r.by_newline, bytes, lo, hi, from) else |e| match e {
             none => { return none },
             fallback => { return sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)? },
@@ -364,6 +375,7 @@ pub fn sed_span(
         w.searches += 1
         return hit
     }
+    if choice != 0 { w.stepped += hi - from }
     if choice == 1 && sed_ruled_out(r.by_newline, mut w.by_newline, bytes, lo, hi, from) {
         return none
     }
@@ -379,6 +391,7 @@ pub fn sed_matches(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: 
     unsupported,
 } {
     let choice = sed_choice(r, mut w, bytes, lo, hi)
+    w.stepped += hi - lo
     if choice == 1 { return line_matches(r.by_newline, mut w.by_newline, bytes, lo, hi) }
     if choice == 2 { return line_matches(r.by_nul, mut w.by_nul, bytes, lo, hi) }
     if choice == 3 { return line_matches(w.other, mut w.other_work, bytes, lo, hi) }
