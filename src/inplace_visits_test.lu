@@ -1,0 +1,47 @@
+//! member: false
+
+// What a read costs must not grow with the files already edited. Before a chunk is let go, the
+// run of lines in hand is written: that is one output's, whatever others there are.
+use inplace
+use run
+use script
+
+fn name_of(i: int) -> str {
+    "target/tests/molt-visits-{i}"
+}
+
+fn write_file(path: str) {
+    fs_remove(path) else |_| {}
+    let fd = fs_create(path) else |_| { -1 }
+    assert(fd >= 0, "a file is made")
+    fs_write_chunk(fd, copy "needle in a line\nand another\n".bytes()) else |_| {
+        assert(false, "a file is written")
+    }
+    fs_close(fd) else |_| {}
+}
+
+// How many outputs one run looked at while it edited `count` files.
+fn visits(count: int) -> int {
+    var names = List[List[byte]]()
+    for i in 0..count {
+        write_file(name_of(i))
+        (mut names).push(copy name_of(i).bytes())
+    }
+    var failure = script.failure_new()
+    let prog = script.parse([copy "s/needle/thread/".bytes()], mut failure) else |_| {
+        assert(false, "the script parses")
+        return -1
+    }
+    var st = run.run_new(take prog, false, false, "sed", false, false)
+    inplace.edit(mut st, names, List[byte]())
+    assert(st.status == 0, "every file is edited")
+    for i in 0..count { fs_remove(name_of(i)) else |_| {} }
+    st.visits
+}
+
+fn main() {
+    let few = visits(5)
+    let many = visits(40)
+    print("outputs looked at: 5 files {few}, 40 files {many}")
+    assert(many <= 8 * few, "eight times the files, eight times the work at most")
+}

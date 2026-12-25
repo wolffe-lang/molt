@@ -212,8 +212,7 @@ pub struct Reader {
     eof: bool,
     /// Bytes handed out as lines so far (a turn ends after enough of them).
     consumed: int,
-    /// Bytes copied from one list to another on the way from a read to a line (the
-    /// tests read it).
+    /// Bytes copied one at a time on the way from a read to a line (the tests read it).
     moved: int,
     status: int,
     program: str,
@@ -531,6 +530,8 @@ pub struct Run {
     sep: byte,
     /// -u: each line written out at once.
     unbuffered: bool,
+    /// How many outputs were looked at as a chunk was let go (the tests read it).
+    visits: int,
 }
 
 fn regex_for(mut st: Run, index: int) -> int {
@@ -818,6 +819,7 @@ fn replace_in(
 // Write the run in hand, if there is one. A failure waits in its output for the flush.
 fn end_run(mut st: Run, chunk: List[byte]) {
     if st.run_lo == st.run_hi { return }
+    st.visits += 1
     put_run(mut st.outs[st.run_out], chunk, st.run_lo, st.run_hi)
     st.run_lo = 0
     st.run_hi = 0
@@ -1326,6 +1328,7 @@ pub fn run_new(
         replaced: false,
         sep: if null_data then 0 as byte else 10 as byte,
         unbuffered: unbuffered,
+        visits: 0,
     }
     var i = 0
     while i < st.prog.commands.len {
