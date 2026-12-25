@@ -45,6 +45,9 @@ section field:
 - `output-bytes.jsonl`: the same with bytes that are not text (lone high bytes, NUL),
   characters of two to four bytes, very short and empty lines, and one line over
   many reads, with characters cut by a read, changed at its start, inside and end.
+- `search-edge.jsonl`: literals and what a match must hold, looked for over several
+  reads: at the edge of a read, at both ends of a line, twice in a line, in either
+  case, after `^`, in a line a command changed, and in a pattern space of several lines.
 - `nested-repeat.jsonl`: which submatches `\1` to `\9` stand for when a repeat
   sits inside another repeat: copies with no minimum, a loop that took an
   empty iteration of a loop inside it, empty branches of an alternation, a
