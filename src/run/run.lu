@@ -483,6 +483,7 @@ fn at_last(
     separate: bool,
     mut ps: Space,
 ) -> bool ! {fatal} {
+    if (bytes_find(chunk, st.sep, r.pos) else -1) < 0 { return true }
     var more = false
     if separate {
         more = more_in_file(mut r, mut chunk, mut ps) else |_| {
