@@ -26,5 +26,8 @@
       "s/GENERAL PUBLIC/General Public/p",
       "{bin}/LICENSE"
     ]
+  ],
+  "notices": [
+    "notices/UNICODE"
   ]
 }
