@@ -1,0 +1,57 @@
+// molt's own tests of a span search in a pattern space that holds a newline (after N, G or H). It is
+// searched by the compile whose terminator is NUL, and a literal or a repeated class needs the byte
+// machine there no more than in a line.
+
+fn space_bytes(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() { (mut out).push(b) }
+    out
+}
+
+// The first match at or after `from`, and how many states the byte machine visited to find it.
+fn space_search(pattern: str, extended: bool, text: str, from: int) -> (int, int, int) {
+    var d = diagnostics_new()
+    let r = sed_compile(space_bytes(pattern), extended, false, mut d) else {
+        assert(false, "the pattern compiles")
+        return (-2, -2, -2)
+    }
+    var w = sed_work(r)
+    let bytes = space_bytes(text)
+    let choice = sed_choose(r, mut w, bytes, 0, bytes.len)
+    assert(choice == 2, "the space holds a newline and no NUL")
+    let span = sed_span(r, mut w, bytes, 0, bytes.len, from, choice) else {
+        return (-1, -1, w.by_nul.visits)
+    }
+    (span.lo, span.hi, w.by_nul.visits)
+}
+
+fn test_a_newline_is_found_without_the_machine() {
+    let (lo, hi, visits) = space_search("\n", false, "one\ntwo\nthree", 0)
+    assert(lo == 3 && hi == 4, "the first newline")
+    assert(visits == 0, "a literal needs no machine: visits {visits}")
+    let (next, _, again) = space_search("\n", false, "one\ntwo\nthree", 4)
+    assert(next == 7 && again == 0, "the second newline: visits {again}")
+}
+
+fn test_a_literal_round_a_newline_is_found_without_the_machine() {
+    let (lo, hi, visits) = space_search("e\nt", false, "one\ntwo\nthree", 0)
+    assert(lo == 2 && hi == 5, "the end of one line and the start of the next")
+    assert(visits == 0, "a literal needs no machine: visits {visits}")
+}
+
+fn test_a_literal_beside_a_newline_is_found_without_the_machine() {
+    let (lo, hi, visits) = space_search("thr", false, "one\ntwo\nthree", 0)
+    assert(lo == 8 && hi == 11, "in the third line")
+    assert(visits == 0, "a literal needs no machine: visits {visits}")
+}
+
+fn test_a_class_run_beside_a_newline_is_found_without_the_machine() {
+    let (lo, hi, visits) = space_search("[0-9]+", true, "one\n234\nfive", 0)
+    assert(lo == 4 && hi == 7, "the digits")
+    assert(visits == 0, "a class run needs no machine: visits {visits}")
+}
+
+fn test_a_class_run_may_hold_the_newline() {
+    let (lo, hi, _) = space_search("[^o]+", true, "one\ntwo", 0)
+    assert(lo == 1 && hi == 6, "sed's [^o] matches a newline")
+}
