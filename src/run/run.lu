@@ -586,7 +586,6 @@ fn at_last(
     mut ps: Space,
 ) -> bool ! {fatal} {
     // To look past the chunk is to let it go.
-    if r.pos >= chunk.len { end_run(mut st, chunk) }
     var more = false
     if separate {
         more = more_in_file(mut r, mut chunk, mut ps) else |_| {
