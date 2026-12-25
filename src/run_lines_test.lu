@@ -1,0 +1,47 @@
+//! member: false
+
+// How many bytes reading a file copies on the way to its lines. A line that lies whole in one
+// read needs no copy; only one that lies across two reads must be joined.
+use run
+use script
+
+const LINE: int = 64
+
+const LINES: int = 1100
+
+fn write_lines(path: str) {
+    var text = List[byte]()
+    var i = 0
+    // The first line is a byte longer than the rest, so a line lies across the edge of the reads.
+    (mut text).push(120 as byte)
+    while i < LINES {
+        var k = 1
+        while k < LINE { (mut text).push(120 as byte); k += 1 }
+        (mut text).push(10 as byte)
+        i += 1
+    }
+    fs_remove(path) else |_| {}
+    let fd = fs_create(path) else |_| { -1 }
+    assert(fd >= 0, "the input is made")
+    fs_write_chunk(fd, text) else |_| { assert(false, "the input is written") }
+    fs_close(fd) else |_| {}
+}
+
+fn main() {
+    let path = "target/tests/molt-lines"
+    write_lines(path)
+    var failure = script.failure_new()
+    let prog = script.parse([copy "d".bytes()], mut failure) else |_| {
+        assert(false, "the script parses")
+        return
+    }
+    var st = run.run_new(take prog, false, false, "sed", false, false)
+    var r = run.reader_new([copy path.bytes()], "sed")
+    run.stream(mut st, mut r, false)
+    fs_remove(path) else |_| {}
+    let size = LINE * LINES + 1
+    assert(st.status == 0 && st.line == LINES, "every line is read")
+    assert(r.consumed == size, "every byte is read")
+    // Two reads, one edge: the line across it, twice over at most.
+    assert(r.moved <= 2 * LINE, "a line inside one read is not copied: moved {r.moved} of {size}")
+}
