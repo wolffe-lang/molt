@@ -346,7 +346,7 @@ fn next_line(mut r: Reader, mut chunk: List[byte], separate: bool, mut ps: Space
     }
     // The line goes on past this read: only such a line is put together from pieces.
     var line = chunk[start..chunk.len]
-    var newline = false
+    var newline = true
     ps.bytes = List[byte]()
     space_whole(mut ps)
     r.pos = chunk.len
