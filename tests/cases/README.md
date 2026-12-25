@@ -35,6 +35,10 @@ section field:
 - `chunk-edge.jsonl`: files longer than one 65,536-byte read, with a read's edge
   between two lines, inside a line, right before a newline, and with one line
   over several reads that ends without a newline.
+- `output-edge.jsonl`: what reaches an output, in runs of untouched lines longer
+  and shorter than a buffer, parted by each command that writes or changes a line;
+  a last line without a newline; one line longer than any buffer; and a file-size
+  limit met inside a run.
 - `nested-repeat.jsonl`: which submatches `\1` to `\9` stand for when a repeat
   sits inside another repeat: copies with no minimum, a loop that took an
   empty iteration of a loop inside it, empty branches of an alternation, a
