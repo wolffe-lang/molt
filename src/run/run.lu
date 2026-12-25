@@ -101,7 +101,7 @@ fn item(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
         append_range(mut o.buf, bytes, lo, hi)
         return
     }
-    o.failed = hi - lo
+    o.failed = hi - lo + 1
     o.copied += hi - lo
     let fill = lo + space
     append_range(mut o.buf, bytes, lo, fill)
