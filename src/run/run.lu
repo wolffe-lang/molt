@@ -134,6 +134,7 @@ pub struct Reader {
     /// The bytes a turn read and did not take, for the next turn.
     carry: List[byte],
     eof: bool,
+    fresh: bool,
     /// Bytes handed out as lines so far (a turn ends after enough of them).
     consumed: int,
     /// Bytes copied from one list to another on the way from a read to a line (the
@@ -159,6 +160,7 @@ pub fn reader_new(names: List[List[byte]], program: str) -> Reader {
         pos: 0,
         carry: List[byte](),
         eof: true,
+        fresh: true,
         consumed: 0,
         moved: 0,
         status: 0,
@@ -272,6 +274,7 @@ fn open_next(mut r: Reader, mut chunk: List[byte]) -> bool {
         chunk = List[byte]()
         r.pos = 0
         r.eof = false
+        r.fresh = true
         return true
     }
     r.current = -1
@@ -298,7 +301,8 @@ fn refill(mut r: Reader, mut chunk: List[byte], mut ps: Space) -> bool ! {fatal}
     }
     if !ps.own { r.moved += ps.hi - ps.lo }
     space_own(chunk, mut ps)
-    chunk = read
+    chunk = if r.fresh then read else read[1..read.len]
+    r.fresh = false
     r.pos = 0
     true
 }
