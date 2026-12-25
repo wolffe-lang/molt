@@ -1,0 +1,56 @@
+//! member: false
+
+// When a run learns that its output cannot be written. The output is written 64 KiB at a time, so
+// a run stops at the line that fills a buffer, and one that fills none reads its input to the end
+// and fails when it is finished.
+use run
+use script
+
+const LINE: int = 64
+
+fn write_lines(path: str, count: int) {
+    var text = List[byte]()
+    for _ in 0..count {
+        for _ in 1..LINE { (mut text).push(120 as byte) }
+        (mut text).push(10 as byte)
+    }
+    fs_remove(path) else |_| {}
+    let fd = fs_create(path) else |_| { -1 }
+    assert(fd >= 0, "the input is made")
+    fs_write_chunk(fd, text) else |_| { assert(false, "the input is written") }
+    fs_close(fd) else |_| {}
+}
+
+// Run `text` over `count` lines with nowhere to write: the last line read, and whether the run had
+// failed before it was finished.
+fn stopped(text: str, path: str, count: int) -> (int, bool) {
+    write_lines(path, count)
+    var failure = script.failure_new()
+    let prog = script.parse([copy text.bytes()], mut failure) else |_| {
+        assert(false, "the script parses")
+        return (-1, false)
+    }
+    var st = run.run_new(take prog, false, false, "sed", false, false)
+    st.outs[0].fd = -1
+    var r = run.reader_new([copy path.bytes()], "sed")
+    run.stream(mut st, mut r, false)
+    let early = st.status == 4
+    run.finish(mut st)
+    fs_remove(path) else |_| {}
+    assert(st.status == 4, "a failed write is status 4")
+    (st.line, early)
+}
+
+fn main() {
+    let path = "target/tests/molt-full"
+    let short = stopped("", path, 200)
+    assert(short.0 == 200 && !short.1, "a short output fails at the end: line {short.0}")
+    let long = stopped("", path, 5000)
+    assert(long.0 == 1024 && long.1, "a long output stops at 64 KiB: line {long.0}")
+    let changed = stopped("0~3s/x/y/", path, 5000)
+    assert(changed.0 == 1024 && changed.1, "the same with changed lines: line {changed.0}")
+    let twice = stopped("p", path, 5000)
+    assert(twice.0 == 512 && twice.1, "and with lines written twice: line {twice.0}")
+    let some = stopped("1~2d", path, 5000)
+    assert(some.0 == 2048 && some.1, "and with lines deleted: line {some.0}")
+}
