@@ -352,6 +352,7 @@ fn next_line(mut r: Reader, mut chunk: List[byte], separate: bool, mut ps: Space
     r.pos = chunk.len
     while !newline {
         if !refill(mut r, mut chunk, mut ps)? { break }
+        line = List[byte]()
         let found = bytes_find(chunk, r.sep, 0) else -1
         let end = if found < 0 then chunk.len else found
         append_range(mut line, chunk, 0, end)
