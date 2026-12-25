@@ -963,7 +963,6 @@ fn read(
 ) -> bool ! {fatal} {
     let at = bytes_find(chunk, r.sep, r.pos) else -1
     // A line that does not end in the chunk takes another read, which lets the chunk go.
-    if at < 0 { end_run(mut st, chunk) }
     let newline = next_line(mut r, mut chunk, at, separate, mut ps) else |e| match e {
         end => { return false },
         fatal => {
