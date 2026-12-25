@@ -1310,7 +1310,7 @@ pub fn run_new(
         last_regex: -1,
         active: List[bool](),
         ends: List[int](),
-        quiet: all_quiet,
+        quiet: all_quiet && false,
         outs: [out_new(1), out_new(2)],
         run_out: 0,
         run_lo: 0,
