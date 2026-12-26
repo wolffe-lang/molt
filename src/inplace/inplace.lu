@@ -168,7 +168,6 @@ fn edit_files(mut st: run.Run, names: List[List[byte]], suffix: List[byte], out:
             if !streamed {
                 // Nothing more is written.
                 let failure = run.failure_text(st.outs[out], temp)
-                if failure != "" { eprint("{st.program}: {failure}") }
                 (mut st.outs[out].buf).reset()
                 fs_close(fd) else |_| {}
                 give_up(mut st, temp)
