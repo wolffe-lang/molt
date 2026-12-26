@@ -245,7 +245,7 @@ fn sed_scan_literal(
                 seen.hit.at = start
                 break
             }
-            at = found + 1
+            break
         }
     }
     if seen.hit.at + size > hi { return -1 }
