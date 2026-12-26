@@ -176,11 +176,7 @@ fn edit_files(mut st: run.Run, names: List[List[byte]], suffix: List[byte], out:
             }
             // GNU's wording for a failed last flush of the temporary file (measured).
             run.flush(mut st.outs[out]) else |_| {
-                eprint("{st.program}: couldn't flush <unknown>: {reason()}")
                 (mut st.outs[out].buf).reset()
-                fs_close(fd) else |_| {}
-                give_up(mut st, temp)
-                return
             }
             fs_close(fd) else |_| {}
             if suffix_text != "" {
