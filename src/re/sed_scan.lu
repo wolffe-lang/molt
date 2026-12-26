@@ -190,7 +190,7 @@ fn sed_scan_byte(mut c: SedCursor, bytes: List[byte], b: byte, from: int) -> int
     if from < c.from || from > c.at {
         c.from = from
         c.at = bytes.len
-        if from < bytes.len { c.at = bytes_find(bytes, b, from) else bytes.len }
+        if from < bytes.len && b < 128 as byte { c.at = bytes_find(bytes, b, from) else bytes.len }
     }
     c.at
 }
