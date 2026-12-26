@@ -248,6 +248,7 @@ fn sed_scan_literal(
             at = found + 1
         }
     }
+    if seen.hit.at == bytes.len { return from }
     if seen.hit.at + size > hi { return -1 }
     seen.hit.at
 }
