@@ -63,7 +63,6 @@ pub fn out_reuse(mut o: Out, fd: int) {
 /// What GNU says of a write to the temporary file `name` that failed; "" when no write
 /// to it did, and the file was left for another reason, told already.
 pub fn failure_text(o: Out, name: str) -> str {
-    if o.error < 0 { return "" }
     "couldn't write {o.failed} items to {name}: {os_error_text(o.error)}"
 }
 
