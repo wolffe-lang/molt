@@ -22,6 +22,9 @@ section field:
   errors.
 - `inplace.jsonl`: `-i` with `s`, `p` and `d`, with the directory left behind
   compared (types, modes, bytes, link counts and inode identity).
+- `inplace-next.jsonl`: `-i` over several files, where one leaves something behind that
+  the next must not see: a last line without its newline, a buffer, a failed write or
+  the name in its message, and a `q`.
 - `byte-name.jsonl`: names that are not UTF-8 (an input file, an `-i` file
   and suffix, a `-f` file and a `w` file), each beside a file named `?` that
   must be left alone. macOS cannot make such names, so there the cases that
