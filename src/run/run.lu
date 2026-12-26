@@ -221,6 +221,9 @@ pub struct Reader {
     consumed: int,
     /// Bytes copied one at a time on the way from a read to a line (the tests read it).
     moved: int,
+    /// How many chunks this reader has had: the name of the one in hand, which a search
+    /// may remember what it saw of.
+    loads: int,
     status: int,
     program: str,
     /// The byte that ends a line: newline, or NUL under -z.
@@ -243,6 +246,7 @@ pub fn reader_new(names: List[List[byte]], program: str) -> Reader {
         eof: true,
         consumed: 0,
         moved: 0,
+        loads: 0,
         status: 0,
         program: program,
         sep: 10 as byte,
@@ -293,10 +297,12 @@ struct Space {
     own: bool,
     lo: int,
     hi: int,
+    /// The name of the chunk the line lies in (Reader.loads), when not `own`.
+    stamp: int,
 }
 
 fn space_new() -> Space {
-    Space { bytes: List[byte](), own: true, lo: 0, hi: 0 }
+    Space { bytes: List[byte](), own: true, lo: 0, hi: 0, stamp: -1 }
 }
 
 // The space is all of its own bytes, just stored.
@@ -380,6 +386,7 @@ fn refill(mut r: Reader, mut chunk: List[byte], mut ps: Space) -> bool ! {fatal}
     }
     space_own(chunk, mut ps)
     chunk = read
+    r.loads += 1
     r.pos = 0
     true
 }
@@ -426,6 +433,7 @@ fn next_line(
     let start = r.pos
     if at >= 0 {
         ps.own = false
+        ps.stamp = r.loads
         ps.lo = start
         ps.hi = at
         r.consumed += at + 1 - start
@@ -571,7 +579,7 @@ fn regex_matches(
     let found = if ps.own {
         re.sed_matches(st.regexes[k], mut work[k], ps.bytes, ps.lo, ps.hi)
     } else {
-        re.sed_matches(st.regexes[k], mut work[k], chunk, ps.lo, ps.hi)
+        re.sed_matches_line(st.regexes[k], mut work[k], chunk, ps.lo, ps.hi, ps.stamp, st.sep)
     }
     found else |_| {
         eprint(unsupported_message(st.program))
@@ -723,9 +731,9 @@ fn substitute(
 ) -> bool ! {fatal} {
     var out = List[byte]()
     let replaced = if ps.own {
-        replace_in(mut st, mut work, s, ps.bytes, ps.lo, ps.hi, mut out)?
+        replace_in(mut st, mut work, s, ps.bytes, ps.lo, ps.hi, -1, mut out)?
     } else {
-        replace_in(mut st, mut work, s, chunk, ps.lo, ps.hi, mut out)?
+        replace_in(mut st, mut work, s, chunk, ps.lo, ps.hi, ps.stamp, mut out)?
     }
     if replaced {
         ps.bytes = out
@@ -735,7 +743,7 @@ fn substitute(
 }
 
 // `text` lo..hi with the replacements made, into out; false, and out empty, when
-// there is none to make. An empty match right after the previous match is skipped
+// there is none to make. `stamp` names the chunk when the text is a line of it, else -1. An empty match right after the previous match is skipped
 // (its byte is copied and the search moves on), and a number flag counts matches
 // the same way.
 fn replace_in(
@@ -745,6 +753,7 @@ fn replace_in(
     text: List[byte],
     lo: int,
     hi: int,
+    stamp: int,
     mut out: List[byte],
 ) -> bool ! {fatal} {
     let k = regex_for(mut st, s.regex)
@@ -760,7 +769,7 @@ fn replace_in(
     // line under `g`).
     var caps = List[int]()
     // The pattern space does not change until the loop ends: choose its compile once.
-    let choice = re.sed_choose(st.regexes[k], mut work[k], text, lo, hi)
+    let choice = re.sed_choose_line(st.regexes[k], mut work[k], text, lo, hi, stamp, st.sep)
     while from <= hi {
         let span = re.sed_span(
             st.regexes[k],
@@ -1189,6 +1198,7 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
         region turn {
             var work = workspaces(st)
             var chunk = copy r.carry
+            r.loads += 1
             r.pos = 0
             (mut r.carry).reset()
             let start = r.consumed
