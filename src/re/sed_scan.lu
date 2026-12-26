@@ -152,6 +152,11 @@ fn sed_scan_new(re: Regex, p: Parser, options: Options) -> SedScan {
             }
         }
     }
+    if s.head_whole && !s.head_end && s.head.len > 0 {
+        s.anchored = false
+        s.whole = true
+        s.lit = copy s.head
+    }
     s.leads = s.leads || s.whole
     var best = -1
     var i = 0
