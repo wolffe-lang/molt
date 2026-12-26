@@ -1,6 +1,7 @@
 //! member: false
 
 use inplace
+use run
 
 fn main() {
     // Without `*` the suffix is appended to the operand as given.
@@ -13,6 +14,7 @@ fn main() {
     assert(inplace.backup_name("d/f", "bk/*") == "bk/d/f")
     assert(inplace.backup_name("f", "*") == "f")
     temporary_names()
+    failure_told()
 }
 
 // The temporary file's name is random, so no black-box row can make it collide with
@@ -36,4 +38,15 @@ fn temporary_names() {
     assert(missing == "{dir}/no-such-dir/x")
     fs_remove(taken) else |_| {}
     fs_remove(free) else |_| {}
+}
+
+// A file can be given up for a reason that has been told already; only a write to its
+// temporary file that failed is told then, by GNU's words.
+fn failure_told() {
+    var o = run.out_new(-1)
+    run.out_reuse(mut o, 3)
+    assert(run.failure_text(o, "./sedx") == "", "nothing failed to be written")
+    o.failed = 5
+    o.error = 28
+    assert(run.failure_text(o, "./sedx") == "couldn't write 5 items to ./sedx: {os_error_text(28)}")
 }

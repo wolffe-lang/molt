@@ -14,8 +14,8 @@ pub struct Out {
     fd: int,
     buf: List[byte],
     missing: bool,
-    /// A temporary -i file's name, as GNU's write-failure message gives it;
-    /// "" for the standard streams and w files.
+    /// TEMPORARY for a temporary -i file; "" for the standard streams and w files. Never
+    /// the file's own name, which the run would hold after the file is finished.
     name: str,
     /// Whether a temporary file's buffer is set up (after its first write).
     buffered: bool,
@@ -45,19 +45,26 @@ pub fn out_new(fd: int) -> Out {
     }
 }
 
-/// A temporary -i file on descriptor `fd`, named `name` in messages.
-pub fn out_file(fd: int, name: str) -> Out {
-    Out {
-        fd: fd,
-        buf: List[byte](),
-        missing: false,
-        name: name,
-        buffered: false,
-        failed: 0,
-        held: 0,
-        error: -1,
-        copied: 0,
-    }
+// The mark of an output that is a temporary -i file.
+const TEMPORARY: str = "temporary"
+
+/// Turn an output to the next temporary -i file, on descriptor `fd`. Its buffer is
+/// emptied and filled again, never replaced, so an output that edits many files holds
+/// no more than one of them needs.
+pub fn out_reuse(mut o: Out, fd: int) {
+    o.fd = fd
+    o.name = TEMPORARY
+    (mut o.buf).reset()
+    o.missing = false
+    o.buffered = false
+    o.failed = 0
+}
+
+/// What GNU says of a write to the temporary file `name` that failed; "" when no write
+/// to it did, and the file was left for another reason, told already.
+pub fn failure_text(o: Out, name: str) -> str {
+    if o.error < 0 { return "" }
+    "couldn't write {o.failed} items to {name}: {os_error_text(o.error)}"
 }
 
 // A temporary file's buffer, in bytes.
@@ -826,13 +833,12 @@ fn end_run(mut st: Run, chunk: List[byte]) {
 }
 
 fn write_failed(mut st: Run, index: int) {
-    let reason = os_error_text(write_error(st.outs[index]))
-    let name = st.outs[index].name
-    if name == "" {
-        eprint("{st.program}: couldn't write to the output: {reason}")
+    let error = write_error(st.outs[index])
+    if st.outs[index].name == "" {
+        eprint("{st.program}: couldn't write to the output: {os_error_text(error)}")
     } else {
-        let items = st.outs[index].failed
-        eprint("{st.program}: couldn't write {items} items to {name}: {reason}")
+        // Told by the code that knows the temporary file's name (`failure_text`).
+        st.outs[index].error = error
     }
     st.status = 4
 }

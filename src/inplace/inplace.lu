@@ -96,91 +96,108 @@ pub fn edit(mut st: run.Run, names: List[List[byte]], suffix: List[byte]) {
         st.status = 4
         return
     }
+    // One output for every file in turn, taken off again at the end: an output a file
+    // kept would hold its buffer until molt exits.
+    let out = st.outs.len
+    (mut st.outs).push(run.out_new(-1))
+    edit_files(mut st, names, suffix, out)
+    let finished = (mut st.outs).pop() else return
+}
+
+// Edit the files, each through st.outs[out].
+fn edit_files(mut st: run.Run, names: List[List[byte]], suffix: List[byte], out: int) {
     var suffix_ok = true
     let suffix_text = run.file_name(suffix) else |_| {
         suffix_ok = false
         ""
     }
-    for name in names {
-        var refused = false
-        let path = run.file_name(name) else |_| {
-            run.eprint_name(st.program, "can't read ", name, run.not_utf8_reason())
-            refused = true
-            ""
-        }
-        if refused {
-            if st.status < 2 { st.status = 2 }
-            continue
-        }
-        let info = fs_stat(path) else |_| {
-            eprint("{st.program}: can't read {path}: {reason()}")
-            if st.status < 2 { st.status = 2 }
-            continue
-        }
-        if info[0] != 0 {
-            eprint("{st.program}: couldn't edit {path}: not a regular file")
-            st.status = 4
-            return
-        }
-        let probe = fs_open(path) else |_| {
-            eprint("{st.program}: can't read {path}: {reason()}")
-            if st.status < 2 { st.status = 2 }
-            continue
-        }
-        fs_close(probe) else |_| {}
-        if !suffix_ok {
-            // The backup cannot be made, so nothing is made: the file stays whole.
-            run.eprint_name(
-                st.program,
-                "cannot rename {path} to ",
-                backup_bytes(name, suffix),
-                run.not_utf8_reason(),
-            )
-            st.status = 4
-            return
-        }
-        var temp = ""
-        let fd = create_temporary(dir_of(path), List[str](), mut temp)
-        if fd < 0 {
-            eprint("{st.program}: couldn't open temporary file {temp}: {reason()}")
-            st.status = 4
-            return
-        }
-        fs_set_owner_fd(fd, info[6], info[7]) else |_| {}
-        fs_set_mode_fd(fd, info[4] & 4095) else |_| {}
-        (mut st.outs).push(run.out_file(fd, temp))
-        let out = st.outs.len - 1
-        let streamed = run.stream_file(mut st, name, out)
-        if !streamed {
-            // A write that failed has been reported; nothing more is written.
-            st.outs[out].buf = List[byte]()
-            fs_close(fd) else |_| {}
-            give_up(mut st, temp)
-            return
-        }
-        // GNU's wording for a failed last flush of the temporary file (measured).
-        run.flush(mut st.outs[out]) else |_| {
-            eprint("{st.program}: couldn't flush <unknown>: {reason()}")
-            st.outs[out].buf = List[byte]()
-            fs_close(fd) else |_| {}
-            give_up(mut st, temp)
-            return
-        }
-        fs_close(fd) else |_| {}
-        if suffix_text != "" {
-            let backup = backup_name(path, suffix_text)
-            fs_rename(path, backup) else |_| {
-                eprint("{st.program}: cannot rename {path} to {backup}: {reason()}")
+    var next = 0
+    while next < names.len {
+        // What one file needs is freed with it.
+        region file {
+            let name = copy names[next]
+            next += 1
+            var refused = false
+            let path = run.file_name(name) else |_| {
+                run.eprint_name(st.program, "can't read ", name, run.not_utf8_reason())
+                refused = true
+                ""
+            }
+            if refused {
+                if st.status < 2 { st.status = 2 }
+                continue
+            }
+            let info = fs_stat(path) else |_| {
+                eprint("{st.program}: can't read {path}: {reason()}")
+                if st.status < 2 { st.status = 2 }
+                continue
+            }
+            if info[0] != 0 {
+                eprint("{st.program}: couldn't edit {path}: not a regular file")
+                st.status = 4
+                return
+            }
+            let probe = fs_open(path) else |_| {
+                eprint("{st.program}: can't read {path}: {reason()}")
+                if st.status < 2 { st.status = 2 }
+                continue
+            }
+            fs_close(probe) else |_| {}
+            if !suffix_ok {
+                // The backup cannot be made, so nothing is made: the file stays whole.
+                run.eprint_name(
+                    st.program,
+                    "cannot rename {path} to ",
+                    backup_bytes(name, suffix),
+                    run.not_utf8_reason(),
+                )
+                st.status = 4
+                return
+            }
+            var temp = ""
+            let fd = create_temporary(dir_of(path), List[str](), mut temp)
+            if fd < 0 {
+                eprint("{st.program}: couldn't open temporary file {temp}: {reason()}")
+                st.status = 4
+                return
+            }
+            fs_set_owner_fd(fd, info[6], info[7]) else |_| {}
+            fs_set_mode_fd(fd, info[4] & 4095) else |_| {}
+            run.out_reuse(mut st.outs[out], fd)
+            let streamed = run.stream_file(mut st, name, out)
+            if !streamed {
+                // Nothing more is written.
+                let failure = run.failure_text(st.outs[out], temp)
+                if failure != "" { eprint("{st.program}: {failure}") }
+                (mut st.outs[out].buf).reset()
+                fs_close(fd) else |_| {}
                 give_up(mut st, temp)
                 return
             }
+            // GNU's wording for a failed last flush of the temporary file (measured).
+            run.flush(mut st.outs[out]) else |_| {
+                eprint("{st.program}: couldn't flush <unknown>: {reason()}")
+                (mut st.outs[out].buf).reset()
+                fs_close(fd) else |_| {}
+                give_up(mut st, temp)
+                return
+            }
+            fs_close(fd) else |_| {}
+            if suffix_text != "" {
+                let backup = backup_name(path, suffix_text)
+                fs_rename(path, backup) else |_| {
+                    eprint("{st.program}: cannot rename {path} to {backup}: {reason()}")
+                    give_up(mut st, temp)
+                    return
+                }
+            }
+            fs_rename(temp, path) else |_| {
+                eprint("{st.program}: cannot rename {temp} to {path}: {reason()}")
+                give_up(mut st, temp)
+                return
+            }
+            // `q` ends the run after the file it was read in is finished.
+            if st.exit >= 0 { return }
         }
-        fs_rename(temp, path) else |_| {
-            eprint("{st.program}: cannot rename {temp} to {path}: {reason()}")
-            give_up(mut st, temp)
-            return
-        }
-        // `q` ends the run after the file it was read in is finished.
-        if st.exit >= 0 { return }
     }
 }
