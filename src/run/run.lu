@@ -386,7 +386,6 @@ fn refill(mut r: Reader, mut chunk: List[byte], mut ps: Space) -> bool ! {fatal}
     }
     space_own(chunk, mut ps)
     chunk = read
-    r.loads += 1
     r.pos = 0
     true
 }
