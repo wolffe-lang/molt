@@ -434,10 +434,10 @@ pub fn sed_span(
     if !sed_scans(w) { return sed_span_unscanned(r, mut w, bytes, lo, hi, from, choice)? }
     var start = if from < lo then lo else from
     if r.scan.anchored {
-        if start > lo || !sed_scan_starts(r.scan, mut w.stepped, bytes, lo, hi) { return none }
+        if !sed_scan_starts(r.scan, mut w.stepped, bytes, start, hi) { return none }
         if r.scan.head_whole {
             w.searches += 1
-            return Span { lo: lo, hi: lo + r.scan.head.len }
+            return Span { lo: start, hi: start + r.scan.head.len }
         }
     }
     if r.scan.lit.len > 0 {
