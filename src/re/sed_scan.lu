@@ -1,0 +1,262 @@
+// molt's own file in the carried engine's module. Where a literal is, found with the
+// library's byte scan: the byte of the literal that text holds least is looked for, and the
+// literal compared only where the scan stops. A line in the chunk it was read in is one of
+// many, so the scan goes on past it and remembers where it stopped: the lines before that
+// place are answered by comparing two numbers. What is remembered is good for one text only,
+// so a search first says which text it reads (`sed_scan_begin`).
+
+/// What one regex needs of a line, as far as a scan can tell; made when it is compiled.
+struct SedScan {
+    /// Bytes every match holds, folded under I; empty when none is known.
+    lit: List[byte],
+    /// They are the whole of every match.
+    whole: bool,
+    /// Every match begins with them.
+    leads: bool,
+    /// The byte looked for is lit[at]; `other` is its other case, or the same byte.
+    at: int,
+    one: byte,
+    other: byte,
+    icase: bool,
+    /// A line cannot hold them: they hold a newline (a NUL).
+    has_newline: bool,
+    has_nul: bool,
+    /// Every match begins where the window does, with the bytes of `head`; `head_whole`
+    /// when nothing else follows but, with `head_end`, the window's end.
+    anchored: bool,
+    head: List[byte],
+    head_whole: bool,
+    head_end: bool,
+}
+
+/// How far one byte's scan has got: there is none in from..at. `at` is the text's end when
+/// there is none left.
+struct SedCursor {
+    from: int,
+    at: int,
+}
+
+/// What a scan remembers of the text it last read.
+struct SedSeen {
+    /// Which chunk that was; -1 for a text of its own.
+    stamp: int,
+    /// The separator of its lines, which no line holds.
+    sep: byte,
+    one: SedCursor,
+    other: SedCursor,
+    /// Where the literal is, as `one` and `other` say where a byte is.
+    hit: SedCursor,
+}
+
+fn sed_cursor_new() -> SedCursor {
+    SedCursor { from: 1, at: 0 }
+}
+
+fn sed_seen_new() -> SedSeen {
+    SedSeen {
+        stamp: -1,
+        sep: 0 as byte,
+        one: sed_cursor_new(),
+        other: sed_cursor_new(),
+        hit: sed_cursor_new(),
+    }
+}
+
+// The order of bytes from the commonest in text to the rarest, as far as it matters; any
+// other byte is rarer than these.
+fn sed_common() -> str {
+    " etaoinsrhldcumfpgw0ybv1k2.x3/-4j=5qz6:7,8_9ETAOINSRHLDCUMFPGWYBVKXJQZ"
+}
+
+// How rare a byte is in text, both its cases together under I.
+fn sed_rarity(b: byte, icase: bool) -> int {
+    let c = b as int
+    var rank = 1000
+    var i = 0
+    for x in sed_common().bytes() {
+        if x as int == c || icase && ascii_fold(x as int) == c {
+            if i < rank { rank = i }
+        }
+        i += 1
+    }
+    rank
+}
+
+fn sed_scan_none(icase: bool) -> SedScan {
+    SedScan {
+        lit: List[byte](),
+        whole: false,
+        leads: false,
+        at: 0,
+        one: 0 as byte,
+        other: 0 as byte,
+        icase: icase,
+        has_newline: false,
+        has_nul: false,
+        anchored: false,
+        head: List[byte](),
+        head_whole: false,
+        head_end: false,
+    }
+}
+
+// The bytes after a leading ^, up to anything that is not one plain byte. The tree is a chain
+// of pairs; its leaves are taken in order.
+fn sed_scan_head(mut s: SedScan, p: Parser, options: Options) {
+    var pending = [p.frames[0].alt]
+    var first = true
+    while pending.len > 0 {
+        let index = (mut pending).pop() else 0
+        let n = copy p.nodes[index]
+        if n.op == CAT_NODE {
+            (mut pending).push(n.b)
+            (mut pending).push(n.a)
+            continue
+        }
+        if n.op == EMPTY_NODE { continue }
+        if first {
+            if n.op != BOL { return }
+            s.anchored = true
+            first = false
+            continue
+        }
+        if n.op == EOL && pending.len == 0 {
+            s.head_end = true
+            s.head_whole = true
+            return
+        }
+        if n.op != CHAR || n.arg < 0 || n.arg > 255 { return }
+        (mut s.head).push(literal_key(options, n.arg) as byte)
+    }
+    s.head_whole = !first
+}
+
+/// What a scan can tell of a pattern. `re` is the compile whose terminator the pattern does not
+/// hold, and `p` the pattern's parse. The engine's own proof says what a match must hold; where a
+/// match begins is read from the parse, when the engine runs that parse and no other.
+fn sed_scan_new(re: Regex, p: Parser, options: Options) -> SedScan {
+    var s = sed_scan_none(options.icase)
+    if re.filters.len == 1 {
+        s.whole = re.filters[0].exact && re.filters[0].units.len > 0
+        for u in re.filters[0].units { (mut s.lit).push(u as byte) }
+    }
+    if !p.verify && !p.has_ref {
+        sed_scan_head(mut s, p, options)
+        if !s.whole && !s.anchored {
+            let proof = literal_proof_at(p, options, p.frames[0].alt)
+            // A start is worth more than a longer literal that may lie anywhere.
+            if proof.prefix.len > 0 && (proof.prefix.len > 1 || s.lit.len < 2) {
+                s.leads = true
+                (mut s.lit).reset()
+                for u in proof.prefix { (mut s.lit).push(u as byte) }
+            }
+        }
+    }
+    s.leads = s.leads || s.whole
+    var best = -1
+    var i = 0
+    while i < s.lit.len {
+        let rank = sed_rarity(s.lit[i], s.icase)
+        if rank > best {
+            best = rank
+            s.at = i
+        }
+        if s.lit[i] == 10 as byte { s.has_newline = true }
+        if s.lit[i] == 0 as byte { s.has_nul = true }
+        i += 1
+    }
+    if s.lit.len > 0 {
+        s.one = s.lit[s.at]
+        s.other = s.one
+        let c = s.one as int
+        if s.icase && c >= 97 && c <= 122 { s.other = (c - 32) as byte }
+    }
+    s
+}
+
+/// Say which text the next searches read. `stamp` names a chunk, and what was seen of it is
+/// kept while the same one is named; any other text (-1) is read from the start.
+fn sed_scan_begin(mut seen: SedSeen, stamp: int, sep: byte) {
+    seen.sep = sep
+    if stamp >= 0 && stamp == seen.stamp { return }
+    seen.stamp = stamp
+    seen.one = sed_cursor_new()
+    seen.other = sed_cursor_new()
+    seen.hit = sed_cursor_new()
+}
+
+// Where byte b next is at or after `from`, or the text's end.
+fn sed_scan_byte(mut c: SedCursor, bytes: List[byte], b: byte, from: int) -> int {
+    if from < c.from || from > c.at {
+        c.from = from
+        c.at = bytes.len
+        if from < bytes.len { c.at = bytes_find(bytes, b, from) else bytes.len }
+    }
+    c.at
+}
+
+// Whether the bytes at `at` are those of `lit`; the caller has seen that there is room.
+fn sed_scan_same(lit: List[byte], icase: bool, bytes: List[byte], at: int) -> bool {
+    var i = 0
+    if icase {
+        while i < lit.len {
+            if ascii_fold(bytes[at + i] as int) != lit[i] as int { return false }
+            i += 1
+        }
+        return true
+    }
+    while i < lit.len {
+        if bytes[at + i] != lit[i] { return false }
+        i += 1
+    }
+    true
+}
+
+/// Where the literal next is at or after `from`, all of it before `hi`; -1 when it is not.
+/// `stepped` counts the bytes compared.
+fn sed_scan_literal(
+    s: SedScan,
+    mut seen: SedSeen,
+    mut stepped: int,
+    bytes: List[byte],
+    hi: int,
+    from: int,
+) -> int {
+    let size = s.lit.len
+    if from + size > hi { return -1 }
+    if seen.stamp >= 0 {
+        if s.has_newline && seen.sep == 10 as byte { return -1 }
+        if s.has_nul && seen.sep == 0 as byte { return -1 }
+    }
+    if from < seen.hit.from || from > seen.hit.at {
+        seen.hit.from = from
+        seen.hit.at = bytes.len
+        var at = from + s.at
+        loop {
+            var found = sed_scan_byte(mut seen.one, bytes, s.one, at)
+            if s.other != s.one {
+                let second = sed_scan_byte(mut seen.other, bytes, s.other, at)
+                if second < found { found = second }
+            }
+            let start = found - s.at
+            if start + size > bytes.len { break }
+            stepped += 1
+            if sed_scan_same(s.lit, s.icase, bytes, start) {
+                seen.hit.at = start
+                break
+            }
+            at = found + 1
+        }
+    }
+    if seen.hit.at + size > hi { return -1 }
+    seen.hit.at
+}
+
+/// Whether the window lo..hi can match under an anchored regex: it begins with `head`, and is no
+/// longer when nothing may follow.
+fn sed_scan_starts(s: SedScan, mut stepped: int, bytes: List[byte], lo: int, hi: int) -> bool {
+    stepped += 1
+    let end = lo + s.head.len
+    if end > hi || s.head_end && end != hi { return false }
+    sed_scan_same(s.head, s.icase, bytes, lo)
+}

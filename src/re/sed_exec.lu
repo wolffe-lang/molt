@@ -16,9 +16,9 @@ pub struct SedRegex {
     by_nul: Regex,
     newline_free: bool,
     nul_free: bool,
-    /// A nonempty byte literal with a complete span proof in by_newline.
-    literal: bool,
-    /// Offset in by_newline.classes for a single class under +, or -1.
+    /// What a scan of the bytes can tell before the engine is asked.
+    scan: SedScan,
+    /// Offset in the compiles' classes for a single class under +, or -1.
     run_class: int,
     /// How many groups the pattern opens.
     groups: int,
@@ -42,6 +42,8 @@ pub struct SedWork {
     /// Bytes of the windows given to a search that reads them one at a time (the tests
     /// read it).
     stepped: int,
+    /// What the scan has seen of the text being searched.
+    seen: SedSeen,
 }
 
 fn sed_options(extended: bool, icase: bool, terminator: byte) -> Options {
@@ -91,20 +93,27 @@ pub fn sed_compile(
     let pat = sed_dialect_pattern(given, extended)
     let newline_options = sed_options(extended, icase, 10 as byte)
     let by_newline = compile([copy pat], newline_options, mut d)?
-    let by_nul = compile([copy pat], sed_options(extended, icase, 0 as byte), mut d)?
+    let nul_options = sed_options(extended, icase, 0 as byte)
+    let by_nul = compile([copy pat], nul_options, mut d)?
     var counting = diagnostics_new()
     let parsed = parse(pat, newline_options, mut counting, 0)
-    let literal = byte_literal(pat, parsed) &&
-        by_newline.span_filters.len == 1 &&
-        by_newline.span_filters[0].exact &&
-        by_newline.span_filters[0].units.len == pat.len
+    let newline_free = !sed_holds(pat, 0, pat.len, 10 as byte)
+    let nul_free = !sed_holds(pat, 0, pat.len, 0 as byte)
+    // A compile whose terminator the pattern holds matches nothing and proves nothing.
+    let scan = if newline_free {
+        sed_scan_new(by_newline, parsed, newline_options)
+    } else if nul_free {
+        sed_scan_new(by_nul, parsed, nul_options)
+    } else {
+        sed_scan_none(icase)
+    }
     SedRegex {
-        literal: literal,
+        scan: scan,
         run_class: sed_run_class(parsed),
         by_newline: by_newline,
         by_nul: by_nul,
-        newline_free: !sed_holds(pat, 0, pat.len, 10 as byte),
-        nul_free: !sed_holds(pat, 0, pat.len, 0 as byte),
+        newline_free: newline_free,
+        nul_free: nul_free,
         groups: parsed.group,
         pattern: copy pat,
         extended: extended,
@@ -123,6 +132,7 @@ pub fn sed_work(r: SedRegex) -> SedWork {
         other_byte: -1,
         searches: 0,
         stepped: 0,
+        seen: sed_seen_new(),
     }
 }
 
@@ -149,14 +159,31 @@ fn sed_absent(r: SedRegex, bytes: List[byte], lo: int, hi: int) -> int {
     -1
 }
 
-// 1: the newline compile, 2: the NUL compile, 3: w.other, 0: none is exact here.
-fn sed_choice(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) -> int {
-    if r.newline_free {
-        w.stepped += hi - lo
-        if !sed_holds(bytes, lo, hi, 10 as byte) { return 1 }
+// Whether the window holds byte b. The library's scan reads to the end of the bytes, so it is
+// asked only where the window ends there.
+fn sed_window_holds(mut stepped: int, bytes: List[byte], lo: int, hi: int, b: byte) -> bool {
+    if hi == bytes.len {
+        if lo >= hi { return false }
+        let at = bytes_find(bytes, b, lo) else -1
+        return at >= 0
     }
-    w.stepped += hi - lo
-    if r.nul_free && !sed_holds(bytes, lo, hi, 0 as byte) { return 2 }
+    stepped += hi - lo
+    sed_holds(bytes, lo, hi, b)
+}
+
+// 1: the newline compile, 2: the NUL compile, 3: w.other, 0: none is exact here. A line in its
+// chunk (w.seen.stamp >= 0) cannot hold the byte that parts the lines, and is not read for it.
+fn sed_choice(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) -> int {
+    let line = w.seen.stamp >= 0
+    if r.newline_free {
+        if line && w.seen.sep == 10 as byte { return 1 }
+        if line && w.seen.sep == 0 as byte && r.nul_free { return 2 }
+        if !sed_window_holds(mut w.stepped, bytes, lo, hi, 10 as byte) { return 1 }
+    }
+    if r.nul_free {
+        if line && w.seen.sep == 0 as byte { return 2 }
+        if !sed_window_holds(mut w.stepped, bytes, lo, hi, 0 as byte) { return 2 }
+    }
     let b = sed_absent(r, bytes, lo, hi)
     if b < 0 { return 0 }
     if w.other_byte != b {
@@ -255,6 +282,7 @@ pub fn sed_search(
     hi: int,
     from: int,
 ) -> Span ! SearchErrors {
+    sed_scan_begin(mut w.seen, -1, 0 as byte)
     let choice = sed_choice(r, mut w, bytes, lo, hi)
     sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)?
 }
@@ -263,6 +291,22 @@ pub fn sed_search(
 /// means looking at every byte of the window, so a caller that searches one
 /// window many times (`s///g` over a long line) reads it once.
 pub fn sed_choose(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) -> int {
+    sed_choose_line(r, mut w, bytes, lo, hi, -1, 0 as byte)
+}
+
+/// sed_choose for a line that lies in the chunk named `stamp` (-1 for a text of its own),
+/// whose lines `sep` parts. What a search saw of the chunk serves its later lines, so a
+/// chunk's name must never be given to other bytes.
+pub fn sed_choose_line(
+    r: SedRegex,
+    mut w: SedWork,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    stamp: int,
+    sep: byte,
+) -> int {
+    sed_scan_begin(mut w.seen, stamp, sep)
     sed_choice(r, mut w, bytes, lo, hi)
 }
 
@@ -334,11 +378,50 @@ fn sed_ruled_out(
     !(dfa_matches(re, mut ws, bytes, lo, hi) else true)
 }
 
+// Whether the scans may answer: the engine's own switches for its tests turn them off.
+fn sed_scans(w: SedWork) -> bool {
+    w.by_newline.prefilters && !w.by_newline.literal_scan
+}
+
+// The first run of a class's members at or after `from`.
+fn sed_class_run(
+    re: Regex,
+    base: int,
+    mut w: SedWork,
+    bytes: List[byte],
+    from: int,
+    hi: int,
+) -> Span ! SearchErrors {
+    w.stepped += hi - from
+    var start = from
+    while start < hi && !re.classes[base + bytes[start] as int] { start += 1 }
+    if start >= hi { return none }
+    var end = start + 1
+    while end < hi && re.classes[base + bytes[end] as int] { end += 1 }
+    w.searches += 1
+    Span { lo: start, hi: end }
+}
+
+// Whether the dense DFA reads no match in from..hi. It is asked only where it takes one table
+// step a byte: no anchor or word edge, so where the window begins does not matter to it.
+fn sed_table_rules_out(
+    re: Regex,
+    mut ws: Workspace,
+    mut stepped: int,
+    bytes: List[byte],
+    from: int,
+    hi: int,
+) -> bool {
+    if !ws.dfa.enabled || !ws.dfa.simple { return false }
+    stepped += hi - from
+    !(dfa_matches(re, mut ws, bytes, from, hi) else true)
+}
+
 /// The leftmost-longest match at or after `from` in the window lo..hi, its compile chosen by
 /// sed_choose over the same window: what `s` calls for each search of one pattern space. The
-/// first search asks the compile's prefilter and dense DFA before it reads the window for a
-/// span, and a later one the prefilter over the rest. A window holding every byte value has no
-/// compile to ask and is searched as it is.
+/// scans are asked first: they may answer, rule the window out, or say where a match can first
+/// begin. The first search of a window then asks the dense DFA before it reads the window for a
+/// span. A window holding every byte value has no compile to ask and is searched as it is.
 pub fn sed_span(
     r: SedRegex,
     mut w: SedWork,
@@ -348,33 +431,65 @@ pub fn sed_span(
     from: int,
     choice: int,
 ) -> Span ! SearchErrors {
-    // A single repeated class needs neither DFA state nor a second walk to
-    // recover the span. Its first member starts the leftmost match, and the
-    // first nonmember ends the longest one. The chosen window has no newline.
-    if choice == 1 && r.run_class >= 0 && w.by_newline.prefilters && !w.by_newline.literal_scan {
-        w.stepped += hi - from
-        let base = r.run_class
-        var start = if from < lo then lo else from
-        while start < hi && !r.by_newline.classes[base + bytes[start] as int] { start += 1 }
-        if start >= hi { return none }
-        var end = start + 1
-        while end < hi && r.by_newline.classes[base + bytes[end] as int] { end += 1 }
-        w.searches += 1
-        return Span { lo: start, hi: end }
-    }
-    // For a plain literal the same scan can reject the window or give the
-    // span. Do not discard its position and walk the byte VM to recover it.
-    // literal_span skips empty matches, so a mere required substring (or a
-    // union with an empty branch) is not enough.
-    if choice == 1 && r.literal && w.by_newline.prefilters && !w.by_newline.literal_scan {
-        w.stepped += hi - from
-        let hit = literal_span(r.by_newline, bytes, lo, hi, from) else |e| match e {
-            none => { return none },
-            fallback => { return sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)? },
+    if !sed_scans(w) { return sed_span_unscanned(r, mut w, bytes, lo, hi, from, choice)? }
+    var start = if from < lo then lo else from
+    if r.scan.anchored {
+        if start > lo || !sed_scan_starts(r.scan, mut w.stepped, bytes, lo, hi) { return none }
+        if r.scan.head_whole {
+            w.searches += 1
+            return Span { lo: lo, hi: lo + r.scan.head.len }
         }
-        w.searches += 1
-        return hit
     }
+    if r.scan.lit.len > 0 {
+        let hit = sed_scan_literal(r.scan, mut w.seen, mut w.stepped, bytes, hi, start)
+        if hit < 0 { return none }
+        if r.scan.whole {
+            w.searches += 1
+            return Span { lo: hit, hi: hit + r.scan.lit.len }
+        }
+        if r.scan.leads { start = hit }
+    }
+    // A single repeated class needs neither DFA state nor a second walk to recover the
+    // span. Its first member starts the leftmost match, and the first nonmember ends the
+    // longest one. The class of the chosen compile holds every byte the window may.
+    if r.run_class >= 0 && (choice == 1 || choice == 2) {
+        if choice == 1 {
+            return sed_class_run(r.by_newline, r.run_class, mut w, bytes, start, hi)?
+        }
+        return sed_class_run(r.by_nul, r.run_class, mut w, bytes, start, hi)?
+    }
+    // Nothing for a scan to look for, as in a choice of several literals: the engine's own
+    // prefilter knows those.
+    if r.scan.lit.len == 0 && !r.scan.anchored {
+        return sed_span_unscanned(r, mut w, bytes, lo, hi, from, choice)?
+    }
+    if from <= lo {
+        if choice == 1 &&
+            sed_table_rules_out(r.by_newline, mut w.by_newline, mut w.stepped, bytes, start, hi) {
+            return none
+        }
+        if choice == 2 &&
+            sed_table_rules_out(r.by_nul, mut w.by_nul, mut w.stepped, bytes, start, hi) {
+            return none
+        }
+        if choice == 3 &&
+            sed_table_rules_out(w.other, mut w.other_work, mut w.stepped, bytes, start, hi) {
+            return none
+        }
+    }
+    sed_search_chosen(r, mut w, bytes, lo, hi, start, choice)?
+}
+
+// sed_span as the engine alone answers it: its prefilter, its dense DFA, then the search.
+fn sed_span_unscanned(
+    r: SedRegex,
+    mut w: SedWork,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    from: int,
+    choice: int,
+) -> Span ! SearchErrors {
     if choice != 0 { w.stepped += hi - from }
     if choice == 1 && sed_ruled_out(r.by_newline, mut w.by_newline, bytes, lo, hi, from) {
         return none
@@ -386,15 +501,92 @@ pub fn sed_span(
     sed_search_chosen(r, mut w, bytes, lo, hi, from, choice)?
 }
 
+// Whether one compile matches in the window, no match beginning before `from`. The scan has
+// seen the literal, so the engine's prefilter is not asked again.
+fn sed_line_matches(
+    re: Regex,
+    mut ws: Workspace,
+    mut stepped: int,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    from: int,
+) -> bool {
+    let start = if ws.dfa.simple then from else lo
+    stepped += hi - start
+    dfa_matches(re, mut ws, bytes, start, hi) else line_matches_mode(
+        re,
+        mut ws,
+        bytes,
+        lo,
+        hi,
+        true,
+    )
+}
+
 /// Whether the regex matches anywhere in the window.
 pub fn sed_matches(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) -> bool ! {
     unsupported,
 } {
+    sed_matches_line(r, mut w, bytes, lo, hi, -1, 0 as byte)?
+}
+
+/// sed_matches for a line of the chunk named `stamp`, as sed_choose_line takes it.
+pub fn sed_matches_line(
+    r: SedRegex,
+    mut w: SedWork,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    stamp: int,
+    sep: byte,
+) -> bool ! {unsupported} {
+    sed_scan_begin(mut w.seen, stamp, sep)
+    if sed_scans(w) && (r.scan.anchored || r.scan.lit.len > 0) {
+        var from = lo
+        if r.scan.anchored {
+            if !sed_scan_starts(r.scan, mut w.stepped, bytes, lo, hi) { return false }
+            if r.scan.head_whole { return true }
+        }
+        if r.scan.lit.len > 0 {
+            from = sed_scan_literal(r.scan, mut w.seen, mut w.stepped, bytes, hi, lo)
+            if from < 0 { return false }
+            if r.scan.whole { return true }
+            if !r.scan.leads { from = lo }
+        }
+        let choice = sed_choice(r, mut w, bytes, lo, hi)
+        if choice == 1 {
+            return sed_line_matches(
+                r.by_newline,
+                mut w.by_newline,
+                mut w.stepped,
+                bytes,
+                lo,
+                hi,
+                from,
+            )
+        }
+        if choice == 2 {
+            return sed_line_matches(r.by_nul, mut w.by_nul, mut w.stepped, bytes, lo, hi, from)
+        }
+        if choice == 3 {
+            return sed_line_matches(w.other, mut w.other_work, mut w.stepped, bytes, lo, hi, from)
+        }
+        return sed_pike_matches(r, mut w, bytes, lo, hi)?
+    }
     let choice = sed_choice(r, mut w, bytes, lo, hi)
     w.stepped += hi - lo
     if choice == 1 { return line_matches(r.by_newline, mut w.by_newline, bytes, lo, hi) }
     if choice == 2 { return line_matches(r.by_nul, mut w.by_nul, bytes, lo, hi) }
     if choice == 3 { return line_matches(w.other, mut w.other_work, bytes, lo, hi) }
+    sed_pike_matches(r, mut w, bytes, lo, hi)?
+}
+
+// Whether the regex matches in a window that holds every byte value.
+fn sed_pike_matches(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) -> bool ! {
+    unsupported,
+} {
+    w.stepped += hi - lo
     let found = if r.nul_free {
         sed_pike(r.by_nul, mut w.by_nul, bytes, lo, hi, lo, true)
     } else if r.newline_free {
