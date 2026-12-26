@@ -56,7 +56,6 @@ pub fn out_reuse(mut o: Out, fd: int) {
     o.name = TEMPORARY
     (mut o.buf).reset()
     o.missing = false
-    o.buffered = false
     o.failed = 0
 }
 
