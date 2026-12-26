@@ -159,7 +159,6 @@ fn put_run(mut o: Out, chunk: List[byte], lo: int, hi: int) {
     region piece {
         fs_write_chunk(o.fd, chunk[lo..hi]) else |_| { failed = os_error() }
     }
-    o.error = failed
 }
 
 /// Write bytes lo..hi as one line, with its newline when it had one; `sep` is
