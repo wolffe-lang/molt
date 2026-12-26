@@ -225,7 +225,6 @@ fn sed_scan_literal(
     let size = s.lit.len
     if from + size > hi { return -1 }
     if seen.stamp >= 0 {
-        if s.has_newline && seen.sep == 10 as byte { return -1 }
         if s.has_nul && seen.sep == 0 as byte { return -1 }
     }
     if from < seen.hit.from || from > seen.hit.at {
@@ -248,7 +247,7 @@ fn sed_scan_literal(
             at = found + 1
         }
     }
-    if seen.hit.at + size > hi { return -1 }
+    if seen.hit.at >= hi { return -1 }
     seen.hit.at
 }
 
