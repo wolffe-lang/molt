@@ -441,6 +441,7 @@ pub fn sed_span(
         }
     }
     if r.scan.lit.len > 0 {
+        if start > lo { return none }
         let hit = sed_scan_literal(r.scan, mut w.seen, mut w.stepped, bytes, hi, start)
         if hit < 0 { return none }
         if r.scan.whole {
