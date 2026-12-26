@@ -178,7 +178,7 @@ fn sed_choice(r: SedRegex, mut w: SedWork, bytes: List[byte], lo: int, hi: int) 
     if r.newline_free {
         if line && w.seen.sep == 10 as byte { return 1 }
         if line && w.seen.sep == 0 as byte && r.nul_free { return 2 }
-        if !sed_window_holds(mut w.stepped, bytes, lo, hi, 10 as byte) { return 1 }
+        return 1
     }
     if r.nul_free {
         if line && w.seen.sep == 0 as byte { return 2 }
