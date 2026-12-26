@@ -169,7 +169,6 @@ fn sed_scan_new(re: Regex, p: Parser, options: Options) -> SedScan {
         s.one = s.lit[s.at]
         s.other = s.one
         let c = s.one as int
-        if s.icase && c >= 97 && c <= 122 { s.other = (c - 32) as byte }
     }
     s
 }
