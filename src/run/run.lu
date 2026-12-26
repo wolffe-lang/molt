@@ -731,7 +731,7 @@ fn substitute(
 ) -> bool ! {fatal} {
     var out = List[byte]()
     let replaced = if ps.own {
-        replace_in(mut st, mut work, s, ps.bytes, ps.lo, ps.hi, -1, mut out)?
+        replace_in(mut st, mut work, s, ps.bytes, ps.lo, ps.hi, ps.stamp, mut out)?
     } else {
         replace_in(mut st, mut work, s, chunk, ps.lo, ps.hi, ps.stamp, mut out)?
     }
