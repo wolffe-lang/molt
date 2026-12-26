@@ -21,40 +21,104 @@ pub struct Out {
     buffered: bool,
     /// The size of the write that failed, which GNU's message counts in items.
     failed: int,
+    /// What a stream or a w file was given since it was last flushed: buffered, or
+    /// written already as part of a run (`put_run`).
+    held: int,
+    /// The host's number for a failed write of a run, told at the next flush; -1 before.
+    error: int,
+    /// Bytes gathered for a write one at a time (the tests read it).
+    copied: int,
 }
 
 /// An output on descriptor `fd`, nothing buffered yet.
 pub fn out_new(fd: int) -> Out {
-    Out { fd: fd, buf: List[byte](), missing: false, name: "", buffered: false, failed: 0 }
+    Out {
+        fd: fd,
+        buf: List[byte](),
+        missing: false,
+        name: "",
+        buffered: false,
+        failed: 0,
+        held: 0,
+        error: -1,
+        copied: 0,
+    }
 }
 
 /// A temporary -i file on descriptor `fd`, named `name` in messages.
 pub fn out_file(fd: int, name: str) -> Out {
-    Out { fd: fd, buf: List[byte](), missing: false, name: name, buffered: false, failed: 0 }
+    Out {
+        fd: fd,
+        buf: List[byte](),
+        missing: false,
+        name: name,
+        buffered: false,
+        failed: 0,
+        held: 0,
+        error: -1,
+        copied: 0,
+    }
 }
 
 // A temporary file's buffer, in bytes.
 const FILE_BUFFER: int = 4096
 
-// A write at least this long to a stream or a w file bypasses its buffer.
+// A stream or a w file is flushed at this many bytes, and a write at least this long
+// bypasses its buffer.
 const DIRECT: int = 65536
 
-/// Write what is buffered; `io` when the write fails.
+// A piece of a long line shorter than this is pushed onto the piece before it.
+const JOIN: int = 48
+
+// A run of lines at least this long is written from where it was read. A shorter one is
+// gathered: many small writes would cost more than the copy.
+const RUN: int = 4096
+
+/// Write what is buffered; `io` when the write fails, or one before it did.
 pub fn flush(mut o: Out) -> () ! {io} {
-    if o.buf.len == 0 { return }
-    fs_write_chunk(o.fd, o.buf) else |_| { return io }
-    (mut o.buf).reset()
+    if o.error >= 0 { return io }
+    if o.buf.len > 0 {
+        fs_write_chunk(o.fd, o.buf) else |_| { return io }
+        (mut o.buf).reset()
+    }
+    o.held = 0
 }
 
-// One write of bytes lo..hi. To a temporary -i file it goes as the C library
+// The host's number for the write that failed.
+fn write_error(o: Out) -> int {
+    if o.error >= 0 then o.error else os_error()
+}
+
+// One write of bytes lo..hi to a temporary -i file. It goes as the C library
 // takes a write to a file, which decides which write fails first and so GNU's
 // message (measured on the -i write-failure rows): the first write finds no
 // buffer; a write that does not fit fills the 4096-byte buffer, writes it, writes
 // whole buffers of the rest directly and keeps the remainder.
 fn item(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
-    // A long write to a stream or a w file goes out directly: through the buffer,
-    // which lasts the whole run, it would grow the buffer to its own size.
-    if o.name == "" && hi - lo >= DIRECT {
+    let space = if o.buffered then FILE_BUFFER - o.buf.len else 0
+    if hi - lo <= space {
+        o.copied += hi - lo
+        append_range(mut o.buf, bytes, lo, hi)
+        return
+    }
+    o.failed = hi - lo
+    o.copied += hi - lo
+    let fill = lo + space
+    append_range(mut o.buf, bytes, lo, fill)
+    flush(mut o)?
+    o.buffered = true
+    let rest = hi - fill
+    let direct = fill + rest - rest % FILE_BUFFER
+    if direct > fill {
+        fs_write_chunk(o.fd, bytes[fill..direct]) else |_| { return io }
+    }
+    append_range(mut o.buf, bytes, direct, hi)
+}
+
+// Bytes lo..hi to a stream or a w file. A long write goes out directly: through the
+// buffer, which lasts the whole run, it would grow the buffer to its own size.
+fn stream_bytes(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
+    if hi - lo >= DIRECT {
         flush(mut o)?
         if lo == 0 && hi == bytes.len {
             fs_write_chunk(o.fd, bytes) else |_| { return io }
@@ -63,61 +127,73 @@ fn item(mut o: Out, bytes: List[byte], lo: int, hi: int) -> () ! {io} {
         }
         return
     }
-    let space = if o.buffered then FILE_BUFFER - o.buf.len else 0
-    if o.name == "" || hi - lo <= space {
-        var i = lo
-        while i < hi {
-            (mut o.buf).push(bytes[i])
-            i += 1
-        }
+    o.copied += hi - lo
+    o.held += hi - lo
+    append_range(mut o.buf, bytes, lo, hi)
+}
+
+fn stream_byte(mut o: Out, b: byte) {
+    o.copied += 1
+    o.held += 1
+    (mut o.buf).push(b)
+}
+
+// Bytes lo..hi of the chunk, whole lines nothing changed, whose length `held` has
+// already. Written before the buffer is full they may fail early; that is kept, and told
+// where the flush would have told it.
+fn put_run(mut o: Out, chunk: List[byte], lo: int, hi: int) {
+    if o.error >= 0 { return }
+    if hi - lo < RUN {
+        o.copied += hi - lo
+        append_range(mut o.buf, chunk, lo, hi)
         return
     }
-    o.failed = hi - lo
-    let fill = lo + space
-    var i = lo
-    while i < fill {
-        (mut o.buf).push(bytes[i])
-        i += 1
-    }
-    flush(mut o)?
-    o.buffered = true
-    let rest = hi - fill
-    let direct = fill + rest - rest % FILE_BUFFER
-    if direct > fill {
-        var chunk = List[byte]()
-        i = fill
-        while i < direct {
-            (mut chunk).push(bytes[i])
-            i += 1
+    if o.buf.len > 0 {
+        fs_write_chunk(o.fd, o.buf) else |_| {
+            o.error = os_error()
+            return
         }
-        fs_write_chunk(o.fd, chunk) else |_| { return io }
+        (mut o.buf).reset()
     }
-    i = direct
-    while i < hi {
-        (mut o.buf).push(bytes[i])
-        i += 1
+    var failed = -1
+    region piece {
+        fs_write_chunk(o.fd, chunk[lo..hi]) else |_| { failed = os_error() }
     }
+    o.error = failed
 }
 
 /// Write bytes lo..hi as one line, with its newline when it had one; `sep` is
 /// the newline (NUL under -z).
 pub fn put(mut o: Out, bytes: List[byte], lo: int, hi: int, newline: bool, sep: byte) -> () ! {io} {
-    let nl = [sep]
-    if o.missing { item(mut o, nl, 0, 1)? }
-    item(mut o, bytes, lo, hi)?
-    if newline { item(mut o, nl, 0, 1)? }
+    if o.name != "" {
+        let nl = [sep]
+        if o.missing { item(mut o, nl, 0, 1)? }
+        item(mut o, bytes, lo, hi)?
+        if newline { item(mut o, nl, 0, 1)? }
+        o.missing = !newline
+        return
+    }
+    if o.missing { stream_byte(mut o, sep) }
+    stream_bytes(mut o, bytes, lo, hi)?
+    if newline { stream_byte(mut o, sep) }
     o.missing = !newline
-    if o.name == "" && o.buf.len >= 65536 { flush(mut o)? }
+    if o.held >= DIRECT { flush(mut o)? }
 }
 
 /// Write the text of `a`, `i` or `c` (its own newlines included); an empty
 /// text writes nothing.
 pub fn put_text(mut o: Out, text: List[byte], sep: byte) -> () ! {io} {
     if text.len == 0 { return }
-    if o.missing { item(mut o, [sep], 0, 1)? }
-    item(mut o, text, 0, text.len)?
+    if o.name != "" {
+        if o.missing { item(mut o, [sep], 0, 1)? }
+        item(mut o, text, 0, text.len)?
+        o.missing = false
+        return
+    }
+    if o.missing { stream_byte(mut o, sep) }
+    stream_bytes(mut o, text, 0, text.len)?
     o.missing = false
-    if o.name == "" && o.buf.len >= 65536 { flush(mut o)? }
+    if o.held >= DIRECT { flush(mut o)? }
 }
 
 /// The input files read as one stream of lines, or, with `separate`, as one
@@ -136,8 +212,7 @@ pub struct Reader {
     eof: bool,
     /// Bytes handed out as lines so far (a turn ends after enough of them).
     consumed: int,
-    /// Bytes copied from one list to another on the way from a read to a line (the
-    /// tests read it).
+    /// Bytes copied one at a time on the way from a read to a line (the tests read it).
     moved: int,
     status: int,
     program: str,
@@ -296,7 +371,6 @@ fn refill(mut r: Reader, mut chunk: List[byte], mut ps: Space) -> bool ! {fatal}
             return fatal
         },
     }
-    if !ps.own { r.moved += ps.hi - ps.lo }
     space_own(chunk, mut ps)
     chunk = read
     r.pos = 0
@@ -324,18 +398,25 @@ fn more_anywhere(mut r: Reader, mut chunk: List[byte], mut ps: Space) -> bool ! 
 
 // The next line of the stream into ps, and whether it ended with a newline. `end`
 // when the input is over (with `separate`, when the open file is). What ps held is
-// gone: a caller that still needs it keeps it elsewhere.
-fn next_line(mut r: Reader, mut chunk: List[byte], separate: bool, mut ps: Space) -> bool ! {
-    end,
-    fatal,
-} {
-    if separate {
-        if !more_in_file(mut r, mut chunk, mut ps)? { return end }
-    } else if !more_anywhere(mut r, mut chunk, mut ps)? {
-        return end
+// gone: a caller that still needs it keeps it elsewhere. `found` is where the first line
+// end left in the chunk is, or -1.
+fn next_line(
+    mut r: Reader,
+    mut chunk: List[byte],
+    found: int,
+    separate: bool,
+    mut ps: Space,
+) -> bool ! {end, fatal} {
+    var at = found
+    if at < 0 {
+        if separate {
+            if !more_in_file(mut r, mut chunk, mut ps)? { return end }
+        } else if !more_anywhere(mut r, mut chunk, mut ps)? {
+            return end
+        }
+        at = bytes_find(chunk, r.sep, r.pos) else -1
     }
     let start = r.pos
-    let at = bytes_find(chunk, r.sep, start) else -1
     if at >= 0 {
         ps.own = false
         ps.lo = start
@@ -345,7 +426,8 @@ fn next_line(mut r: Reader, mut chunk: List[byte], separate: bool, mut ps: Space
         return true
     }
     // The line goes on past this read: only such a line is put together from pieces.
-    var line = chunk[start..chunk.len]
+    var pieces = [chunk[start..chunk.len]]
+    var size = chunk.len - start
     var newline = false
     ps.bytes = List[byte]()
     space_whole(mut ps)
@@ -354,12 +436,24 @@ fn next_line(mut r: Reader, mut chunk: List[byte], separate: bool, mut ps: Space
         if !refill(mut r, mut chunk, mut ps)? { break }
         let found = bytes_find(chunk, r.sep, 0) else -1
         let end = if found < 0 then chunk.len else found
-        append_range(mut line, chunk, 0, end)
+        size += end
         newline = found >= 0
         r.pos = if newline then end + 1 else end
+        if end < JOIN {
+            // Little more, as under -u, where a read is one byte.
+            append_range(mut pieces[pieces.len - 1], chunk, 0, end)
+        } else if newline {
+            (mut pieces).push(chunk[0..end])
+        } else {
+            // The whole chunk: handed over, not copied.
+            (mut pieces).push(chunk)
+            chunk = List[byte]()
+            r.pos = 0
+        }
     }
-    r.moved += line.len
-    r.consumed += line.len + (if newline then 1 else 0)
+    let line = joined(pieces, size)
+    r.moved += size
+    r.consumed += size + (if newline then 1 else 0)
     ps.bytes = line
     space_whole(mut ps)
     newline
@@ -403,6 +497,12 @@ pub struct Run {
     ends: List[int],
     quiet: bool,
     outs: List[Out],
+    /// The run in hand: bytes run_lo..run_hi of the turn's chunk, whole lines nothing
+    /// changed, on their way to outs[run_out]; none when the two are equal. It is written
+    /// before anything else goes to that output and before the chunk is let go.
+    run_out: int,
+    run_lo: int,
+    run_hi: int,
     /// Each w file's index in outs.
     wouts: List[int],
     program: str,
@@ -430,6 +530,8 @@ pub struct Run {
     sep: byte,
     /// -u: each line written out at once.
     unbuffered: bool,
+    /// How many outputs were looked at as a chunk was let go (the tests read it).
+    visits: int,
 }
 
 fn regex_for(mut st: Run, index: int) -> int {
@@ -483,6 +585,8 @@ fn at_last(
     separate: bool,
     mut ps: Space,
 ) -> bool ! {fatal} {
+    // To look past the chunk is to let it go.
+    if r.pos >= chunk.len { end_run(mut st, chunk) }
     var more = false
     if separate {
         more = more_in_file(mut r, mut chunk, mut ps) else |_| {
@@ -581,6 +685,15 @@ fn new_stream(mut st: Run) {
         st.ends[i] = 0
         i += 1
     }
+}
+
+// The pieces as one list, `size` bytes long.
+fn joined(pieces: List[List[byte]], size: int) -> List[byte] {
+    if pieces.len == 1 { return copy pieces[0] }
+    var all = List[byte]()
+    (mut all).reserve(size)
+    for p in pieces { append_range(mut all, p, 0, p.len) }
+    all
 }
 
 fn append_range(mut out: List[byte], b: List[byte], lo: int, hi: int) {
@@ -703,8 +816,17 @@ fn replace_in(
     replaced
 }
 
+// Write the run in hand, if there is one. A failure waits in its output for the flush.
+fn end_run(mut st: Run, chunk: List[byte]) {
+    if st.run_lo == st.run_hi { return }
+    st.visits += 1
+    put_run(mut st.outs[st.run_out], chunk, st.run_lo, st.run_hi)
+    st.run_lo = 0
+    st.run_hi = 0
+}
+
 fn write_failed(mut st: Run, index: int) {
-    let reason = os_error_text(os_error())
+    let reason = os_error_text(write_error(st.outs[index]))
     let name = st.outs[index].name
     if name == "" {
         eprint("{st.program}: couldn't write to the output: {reason}")
@@ -715,9 +837,16 @@ fn write_failed(mut st: Run, index: int) {
     st.status = 4
 }
 
-fn write_out(mut st: Run, index: int, bytes: List[byte], lo: int, hi: int, newline: bool) -> () ! {
-    fatal,
-} {
+fn write_out(
+    mut st: Run,
+    index: int,
+    chunk: List[byte],
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    newline: bool,
+) -> () ! {fatal} {
+    if index == st.run_out { end_run(mut st, chunk) }
     put(mut st.outs[index], bytes, lo, hi, newline, st.sep) else |_| {
         write_failed(mut st, index)
         return fatal
@@ -725,14 +854,39 @@ fn write_out(mut st: Run, index: int, bytes: List[byte], lo: int, hi: int, newli
     flush_unbuffered(mut st, index)?
 }
 
+// Write a line that lies in the chunk, by adding it to the run in hand or starting one.
+// Not for a temporary -i file, whose writes go as the C library's do, nor under -u.
+fn write_line(mut st: Run, index: int, chunk: List[byte], lo: int, hi: int) -> () ! {fatal} {
+    if index != st.run_out || lo != st.run_hi || st.run_lo == st.run_hi {
+        end_run(mut st, chunk)
+        st.run_out = index
+        st.run_lo = lo
+    }
+    st.run_hi = hi
+    st.outs[index].held += hi - lo
+    if st.outs[index].held >= DIRECT {
+        end_run(mut st, chunk)
+        flush(mut st.outs[index]) else |_| {
+            write_failed(mut st, index)
+            return fatal
+        }
+    }
+}
+
 // Write the pattern space as a line.
 fn write_space(mut st: Run, index: int, chunk: List[byte], ps: Space, newline: bool) -> () ! {
     fatal,
 } {
     if ps.own {
-        write_out(mut st, index, ps.bytes, ps.lo, ps.hi, newline)?
+        write_out(mut st, index, chunk, ps.bytes, ps.lo, ps.hi, newline)?
+    } else if newline &&
+        !st.unbuffered &&
+        ps.hi < chunk.len &&
+        !st.outs[index].missing &&
+        st.outs[index].name == "" {
+        write_line(mut st, index, chunk, ps.lo, ps.hi + 1)?
     } else {
-        write_out(mut st, index, chunk, ps.lo, ps.hi, newline)?
+        write_out(mut st, index, chunk, chunk, ps.lo, ps.hi, newline)?
     }
 }
 
@@ -745,7 +899,8 @@ fn append_space(mut out: List[byte], chunk: List[byte], ps: Space) {
     }
 }
 
-fn write_text(mut st: Run, index: int, text: List[byte]) -> () ! {fatal} {
+fn write_text(mut st: Run, index: int, chunk: List[byte], text: List[byte]) -> () ! {fatal} {
+    if index == st.run_out { end_run(mut st, chunk) }
     put_text(mut st.outs[index], text, st.sep) else |_| {
         write_failed(mut st, index)
         return fatal
@@ -771,11 +926,11 @@ fn line_text(st: Run, text: List[byte]) -> List[byte] {
 }
 
 // Write what `a` queued, and empty the queue.
-fn dump_appends(mut st: Run, index: int) -> () ! {fatal} {
+fn dump_appends(mut st: Run, index: int, chunk: List[byte]) -> () ! {fatal} {
     if st.appends.len == 0 { return }
     let text = copy st.appends
     (mut st.appends).reset()
-    write_text(mut st, index, text)?
+    write_text(mut st, index, chunk, text)?
 }
 
 // How a cycle ends.
@@ -806,7 +961,10 @@ fn read(
     separate: bool,
     mut ps: Space,
 ) -> bool ! {fatal} {
-    let newline = next_line(mut r, mut chunk, separate, mut ps) else |e| match e {
+    let at = bytes_find(chunk, r.sep, r.pos) else -1
+    // A line that does not end in the chunk takes another read, which lets the chunk go.
+    if at < 0 { end_run(mut st, chunk) }
+    let newline = next_line(mut r, mut chunk, at, separate, mut ps) else |e| match e {
         end => { return false },
         fatal => {
             st.status = 4
@@ -866,12 +1024,12 @@ fn commands(
                 append_range(mut st.appends, text, 0, text.len)
             } else if n == ch('i') {
                 let text = line_text(st, st.prog.texts[cmd.text])
-                write_text(mut st, out, text)?
+                write_text(mut st, out, chunk, text)?
             } else if n == ch('c') {
                 // On a range the text goes out once, at the range's end; with
                 // one address, none, or `!`, on every line selected.
                 let text = line_text(st, st.prog.texts[cmd.text])
-                if !st.active[i] { write_text(mut st, out, text)? }
+                if !st.active[i] { write_text(mut st, out, chunk, text)? }
                 return DELETE
             } else if n == ch('q') {
                 st.exit = cmd.code
@@ -879,7 +1037,7 @@ fn commands(
             } else if n == ch('=') {
                 var number = List[byte]()
                 for b in "{st.line}".bytes() { (mut number).push(b) }
-                write_out(mut st, out, number, 0, number.len, true)?
+                write_out(mut st, out, chunk, number, 0, number.len, true)?
             } else if n == ch('h') {
                 (mut st.hold).reset()
                 append_space(mut st.hold, chunk, ps)
@@ -912,13 +1070,13 @@ fn commands(
                     return if st.posix then STOP_QUIET else STOP
                 }
                 if !st.quiet { write_space(mut st, out, chunk, ps, st.newline)? }
-                dump_appends(mut st, out)?
+                dump_appends(mut st, out, chunk)?
                 if !read(mut st, mut r, mut chunk, separate, mut ps)? { return STOP_QUIET }
             } else if n == ch('N') {
                 if at_last(mut st, mut r, mut chunk, separate, mut ps)? {
                     return if st.posix then STOP_QUIET else STOP
                 }
-                dump_appends(mut st, out)?
+                dump_appends(mut st, out, chunk)?
                 // The next line may come with a new chunk: this one is kept first.
                 space_own(chunk, mut ps)
                 var next = space_new()
@@ -936,7 +1094,7 @@ fn commands(
                 if k < 0 {
                     write_space(mut st, out, chunk, ps, st.newline)?
                 } else {
-                    write_out(mut st, out, ps.bytes, ps.lo, k, true)?
+                    write_out(mut st, out, chunk, ps.bytes, ps.lo, k, true)?
                 }
             } else if n == ch('y') {
                 let map = copy st.prog.maps[cmd.map]
@@ -974,6 +1132,46 @@ fn turn_over(read: int, made: int, rest: int) -> bool {
     rest <= TURN_REST || read >= 4 * TURN_BYTES || made >= 2 * TURN_BYTES
 }
 
+// One cycle; what it leaves in the turn's region, roughly: each command's records, and a
+// changed pattern space with what it grew from.
+fn cycle(
+    mut st: Run,
+    mut r: Reader,
+    mut work: List[re.SedWork],
+    mut chunk: List[byte],
+    separate: bool,
+    out: int,
+    mut kept: List[byte],
+    mut reread: bool,
+    mut done: bool,
+) -> int ! {fatal} {
+    var ps = space_new()
+    if reread {
+        if !read(mut st, mut r, mut chunk, separate, mut ps)? {
+            done = true
+            return 0
+        }
+    } else {
+        ps.bytes = copy kept
+        space_whole(mut ps)
+    }
+    reread = true
+    let end = commands(mut st, mut r, mut work, mut chunk, separate, out, mut ps)?
+    if (end == NEXT || end == STOP) && !st.quiet {
+        write_space(mut st, out, chunk, ps, st.newline)?
+    }
+    if end == QUIT && !st.quiet { write_space(mut st, out, chunk, ps, true)? }
+    // `D` goes on with the same cycle: what `a` queued waits for its end.
+    if end != RESTART { dump_appends(mut st, out, chunk)? }
+    if end == RESTART {
+        reread = false
+        (mut kept).reset()
+        append_space(mut kept, chunk, ps)
+    }
+    if end == STOP || end == STOP_QUIET || end == QUIT { done = true }
+    64 * st.prog.commands.len + (if ps.own then 2 * ps.bytes.len else 0)
+}
+
 fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} {
     // The pattern space `D` keeps for the next cycle, across a turn's end.
     var kept = List[byte]()
@@ -983,40 +1181,29 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
         region turn {
             var work = workspaces(st)
             var chunk = copy r.carry
-            r.moved += chunk.len
             r.pos = 0
             (mut r.carry).reset()
             let start = r.consumed
             var made = 0
+            var stopped = false
             while !done && !turn_over(r.consumed - start, made, chunk.len - r.pos) {
-                var ps = space_new()
-                if reread {
-                    if !read(mut st, mut r, mut chunk, separate, mut ps)? {
-                        done = true
-                        break
-                    }
-                } else {
-                    ps.bytes = copy kept
-                    space_whole(mut ps)
+                made += cycle(
+                    mut st,
+                    mut r,
+                    mut work,
+                    mut chunk,
+                    separate,
+                    out,
+                    mut kept,
+                    mut reread,
+                    mut done,
+                ) else |_| {
+                    stopped = true
+                    break
                 }
-                reread = true
-                let end = commands(mut st, mut r, mut work, mut chunk, separate, out, mut ps)?
-                if (end == NEXT || end == STOP) && !st.quiet {
-                    write_space(mut st, out, chunk, ps, st.newline)?
-                }
-                if end == QUIT && !st.quiet { write_space(mut st, out, chunk, ps, true)? }
-                // `D` goes on with the same cycle: what `a` queued waits for its end.
-                if end != RESTART { dump_appends(mut st, out)? }
-                if end == RESTART {
-                    reread = false
-                    (mut kept).reset()
-                    append_space(mut kept, chunk, ps)
-                }
-                if end == STOP || end == STOP_QUIET || end == QUIT { done = true }
-                // What a cycle leaves in the turn's region, roughly: each command's
-                // records, and a changed pattern space with what it grew from.
-                made += 64 * st.prog.commands.len + (if ps.own then 2 * ps.bytes.len else 0)
             }
+            end_run(mut st, chunk)
+            if stopped { return fatal }
             if !done {
                 append_range(mut r.carry, chunk, r.pos, chunk.len)
                 r.moved += chunk.len - r.pos
@@ -1125,6 +1312,9 @@ pub fn run_new(
         ends: List[int](),
         quiet: all_quiet,
         outs: [out_new(1), out_new(2)],
+        run_out: 0,
+        run_lo: 0,
+        run_hi: 0,
         wouts: List[int](),
         program: program,
         status: 0,
@@ -1138,6 +1328,7 @@ pub fn run_new(
         replaced: false,
         sep: if null_data then 0 as byte else 10 as byte,
         unbuffered: unbuffered,
+        visits: 0,
     }
     var i = 0
     while i < st.prog.commands.len {
@@ -1170,8 +1361,9 @@ pub fn finish(mut st: Run) {
     while i < st.outs.len {
         flush(mut st.outs[i]) else |_| {
             let what = if st.outs[i].fd == 1 then "stdout" else "<unknown>"
-            eprint("{st.program}: couldn't flush {what}: {os_error_text(os_error())}")
+            eprint("{st.program}: couldn't flush {what}: {os_error_text(write_error(st.outs[i]))}")
             (mut st.outs[i].buf).reset()
+            st.outs[i].error = -1
             st.status = 4
         }
         i += 1
