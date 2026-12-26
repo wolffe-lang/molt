@@ -447,7 +447,7 @@ pub fn sed_span(
             w.searches += 1
             return Span { lo: hit, hi: hit + r.scan.lit.len }
         }
-        if r.scan.leads { start = hit }
+        start = hit
     }
     // A single repeated class needs neither DFA state nor a second walk to recover the
     // span. Its first member starts the leftmost match, and the first nonmember ends the
