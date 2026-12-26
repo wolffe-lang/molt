@@ -163,6 +163,8 @@ fn edit_files(mut st: run.Run, names: List[List[byte]], suffix: List[byte], out:
             }
             fs_set_owner_fd(fd, info[6], info[7]) else |_| {}
             fs_set_mode_fd(fd, info[4] & 4095) else |_| {}
+            (mut st.outs).push(copy run.out_new(-1))
+            let out = st.outs.len - 1
             run.out_reuse(mut st.outs[out], fd)
             let streamed = run.stream_file(mut st, name, out)
             if !streamed {
