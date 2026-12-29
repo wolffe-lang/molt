@@ -282,6 +282,8 @@ gates these rows:
 - four streaming scripts (`s/needle/X/`, `-n '$p'`, `$!N;P;D` and
   `-i s/needle/X/`) on 1 and 16 MiB inputs, held under 32 MiB and to at most
   1 MiB of growth;
+- `-i s/needle/NEEDLE/` over 100 and then 1,600 files of 1 KiB each, held to the
+  same two bounds, since a finished file should leave nothing behind;
 - one 16 MiB line under `s/x/y/g`, held to 4 times GNU sed's peak plus 8 MiB;
 - `H;$!d;x;s/\n/,/g` over 16 MiB, held to 3 times GNU sed's plus 8 MiB.
 
@@ -290,6 +292,7 @@ Measured on Linux:
 | row | molt | GNU sed |
 |---|---|---|
 | streaming, 1 and 16 MiB | 3.1 to 5.3 MiB, the same at both sizes | 1.5 to 1.9 MiB |
+| `-i` over 100 and 1,600 files | 2.6 and 3.0 MiB | 2.0 and 1.8 MiB |
 | one 16 MiB line | 114.3 MiB | 49.9 MiB |
 | the hold space over 16 MiB | 83.3 MiB | 33.9 MiB |
 
