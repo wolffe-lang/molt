@@ -39,6 +39,8 @@ pub struct SedWork {
     other_byte: int,
     /// How many span searches this scratch has run (the tests read it).
     searches: int,
+    /// How many of them the engine's byte machine ran (the tests read it).
+    machine: int,
     /// Bytes of the windows given to a search that reads them one at a time (the tests
     /// read it).
     stepped: int,
@@ -131,6 +133,7 @@ pub fn sed_work(r: SedRegex) -> SedWork {
         other_work: workspace_new(r.by_nul),
         other_byte: -1,
         searches: 0,
+        machine: 0,
         stepped: 0,
         seen: sed_seen_new(),
     }
@@ -323,6 +326,7 @@ pub fn sed_search_chosen(
 ) -> Span ! SearchErrors {
     w.searches += 1
     w.stepped += hi - from
+    w.machine += 1
     if choice == 1 {
         return find_span(
             r.by_newline,
