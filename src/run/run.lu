@@ -1252,7 +1252,6 @@ fn commands(
                     space_own(chunk, mut ps)
                     translate(st.prog.maps[cmd.map], mut ps.bytes, ps.lo, ps.hi)
                 } else {
-                    if st.run_hi > ps.lo { end_run(mut st, chunk) }
                     translate(st.prog.maps[cmd.map], mut chunk, ps.lo, ps.hi)
                     turn_edits(mut st)
                 }
