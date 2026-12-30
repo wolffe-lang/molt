@@ -166,8 +166,23 @@ jobs:
         if: ${{ steps.image.outcome == 'success' }}
         run: tools/in-container python3 -I tools/check-vendor --upstream
       - name: Format and both compiler tiers
+        id: build
         if: ${{ steps.image.outcome == 'success' }}
         run: tools/in-container bash -c 'tools/check-fmt && tools/build --all'
+      # Both build and runner use Ubuntu 24.04. Trace only owned children on
+      # the runner rather than relaxing the oracle container's security policy.
+      - name: In-place signal checkpoints and no-hard-link fallback
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p target/inplace-interrupt
+          rc=0
+          for tier in native release; do
+            python3 -I tools/check-inplace-interrupt --bin "target/$tier/molt" 2>&1 | tee "target/inplace-interrupt/$tier.log" || rc=1
+          done
+          exit "$rc"
       - name: Checked tests with explicit native-fallback reruns, native and lupin
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         run: tools/in-container tools/check-test
@@ -219,6 +234,7 @@ jobs:
             target/pax-posture
             target/memory.json
             target/tests
+            target/inplace-interrupt
   macos:
     needs: plan
     if: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) && (contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'macos')) }}
@@ -230,7 +246,26 @@ jobs:
       - run: python3 -I tools/check-vendor
       - run: tools/check-fmt
       - run: tools/build --all
+        id: build
       - run: tools/check-test
+      - name: In-place rename checkpoints
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p target/inplace-interrupt
+          rc=0
+          for tier in native release; do
+            python3 -I tools/check-inplace-interrupt --bin "target/$tier/molt" 2>&1 | tee "target/inplace-interrupt/$tier.log" || rc=1
+          done
+          exit "$rc"
+      - name: Retain macOS in-place interruption evidence
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-inplace-interrupt
+          path: target/inplace-interrupt
   tier:
     name: tier ${{ needs.plan.outputs.tier || 'unplanned' }}
     if: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') || contains(github.event.pull_request.labels.*.name, 'ci') || contains(github.event.pull_request.labels.*.name, 'release-matrix')) && (!cancelled()) }}
