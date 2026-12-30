@@ -1048,7 +1048,6 @@ fn cap_state_clear(mut st: CapState) {
         st.regs[st.trail[t]] = st.trail[t + 1]
     }
     (mut st.trail).reset()
-    (mut st.frames).reset()
     st.steps = 0
 }
 
