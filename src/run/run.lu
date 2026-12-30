@@ -1551,9 +1551,6 @@ fn stays_settled(prog: script.Program, i: int) -> bool {
     var k = i + 1
     while k < prog.commands.len {
         let cmd = copy prog.commands[k]
-        if cmd.name == ch('s') || cmd.a1.kind == script.REGEX || cmd.a2.kind == script.REGEX {
-            return false
-        }
         // Where a label is has not been settled yet: a jump to one may go back.
         if (cmd.name == ch('b') || cmd.name == ch('t')) && cmd.label >= 0 { return false }
         k += 1
