@@ -1,0 +1,133 @@
+// molt's own tests of the span search that reads a table: it answers without the byte machine, it
+// gives the machine's span for every pattern, text and start, and it hands over where it must.
+
+fn table_bytes(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() { (mut out).push(b) }
+    out
+}
+
+// The span of `pattern` in `text` from `from`, and how many searches the byte machine ran.
+fn table_search(pattern: str, icase: bool, text: List[byte], from: int) -> (int, int, int) {
+    var d = diagnostics_new()
+    let r = sed_compile(table_bytes(pattern), true, icase, mut d) else {
+        assert(false, "{pattern} compiles")
+        return (-2, -2, -2)
+    }
+    var w = sed_work(r)
+    let choice = sed_choose(r, mut w, text, 0, text.len)
+    let span = sed_span(r, mut w, text, 0, text.len, from, choice) else {
+        return (-1, -1, w.machine)
+    }
+    (span.lo, span.hi, w.machine)
+}
+
+fn test_a_span_is_found_without_the_machine() {
+    let text = table_bytes("one two@three.com four")
+    let (lo, hi, machine) = table_search("([a-z]+)@([a-z]+)\\.com", false, text, 0)
+    assert(lo == 4 && hi == 17, "the address, not a part of it: {lo} {hi}")
+    assert(machine == 0, "the byte machine is not asked: {machine}")
+}
+
+fn test_a_span_under_i_is_found_without_the_machine() {
+    let text = table_bytes("ONE Two@Three.COM FOUR")
+    let (lo, hi, machine) = table_search("([a-z]+)@([a-z]+)\\.com", true, text, 0)
+    assert(lo == 4 && hi == 17, "the address in capitals: {lo} {hi}")
+    assert(machine == 0, "the byte machine is not asked: {machine}")
+}
+
+fn test_a_line_that_costs_too_much_goes_to_the_machine() {
+    var text = List[byte]()
+    for _ in 0..1000 { (mut text).push(97 as byte) }
+    for b in "x@".bytes() { (mut text).push(b) }
+    for b in " b.b@".bytes() { (mut text).push(b) }
+    let (lo, hi, machine) = table_search("a+@|b@", false, text, 0)
+    assert(lo == 1005 && hi == 1007, "the b at the end: {lo} {hi}")
+    assert(machine == 1, "after its steps are spent the byte machine answers: {machine}")
+}
+
+fn test_more_states_than_there_is_room_for() {
+    var text = List[byte]()
+    var x = 7
+    for _ in 0..2000 {
+        x = (x * 1103515245 + 12345) % 2147483648
+        (mut text).push((97 + x / 65536 % 2) as byte)
+    }
+    for b in "abababababac".bytes() { (mut text).push(b) }
+    let (_, hi, machine) = table_search(
+        "(a|b)*a(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)c",
+        false,
+        text,
+        0,
+    )
+    assert(hi == 2012, "the c at the end: {hi}")
+    assert(machine == 1, "the byte machine answers when the states run out: {machine}")
+}
+
+// A pattern made of a few pieces, by a small generator: groups, sides, repeats and classes.
+fn table_pattern(mut x: int) -> str {
+    let atoms = ["a", "b", "c", ".", "[ab]", "[^a]", "(a|bc)", "(ab|a|abc)", "(b|)", "(a*b)"]
+    let marks = ["", "", "", "*", "+", "?", "{{1,2}}", "{{2}}"]
+    var out = ""
+    x = (x * 1103515245 + 12345) % 2147483648
+    let n = 1 + x / 65536 % 4
+    for i in 0..n {
+        x = (x * 1103515245 + 12345) % 2147483648
+        let atom = atoms[x / 65536 % atoms.len]
+        x = (x * 1103515245 + 12345) % 2147483648
+        let mark = marks[x / 65536 % marks.len]
+        x = (x * 1103515245 + 12345) % 2147483648
+        let side = if i > 0 && x / 65536 % 6 == 0 then "|" else ""
+        out = "{out}{side}{atom}{mark}"
+    }
+    out
+}
+
+// The table against the carried byte machine, over patterns, texts and starts.
+fn test_the_table_agrees_with_the_machine() {
+    var x = 2026
+    var spans = 0
+    for _ in 0..60 {
+        let pattern = table_pattern(mut x)
+        var d = diagnostics_new()
+        let r = sed_compile(table_bytes(pattern), true, false, mut d) else {
+            assert(false, "{pattern} compiles")
+            return
+        }
+        var w = sed_work(r)
+        for _ in 0..3 {
+            var text = List[byte]()
+            x = (x * 1103515245 + 12345) % 2147483648
+            let n = x / 65536 % 12
+            for _ in 0..n {
+                x = (x * 1103515245 + 12345) % 2147483648
+                (mut text).push((97 + x / 65536 % 4) as byte)
+            }
+            for from in 0..n + 1 {
+                let got = sed_search_chosen(r, mut w, text, 0, n, from, 1) else {
+                    Span { lo: -1, hi: -1 }
+                }
+                let want = find_span(
+                    r.by_newline,
+                    mut w.by_newline,
+                    text,
+                    0,
+                    n,
+                    from,
+                    false,
+                    false,
+                    false,
+                ) else {
+                    Span { lo: -1, hi: -1 }
+                }
+                assert(
+                    got.lo == want.lo && got.hi == want.hi,
+                    "{pattern} from {from}: {got.lo} {got.hi}, the machine {want.lo} {want.hi}",
+                )
+                if want.lo >= 0 { spans += 1 }
+            }
+        }
+        assert(w.machine == 0, "{pattern}: the table answered: {w.machine}")
+    }
+    assert(spans > 400, "many searches find something: {spans}")
+}
