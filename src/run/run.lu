@@ -1528,7 +1528,7 @@ fn plan_places(mut st: Run) {
         for piece in s.pieces {
             if piece.group >= 0 { same = false }
             for b in piece.literal {
-                if b == st.sep { same = false }
+                if b == st.sep { same = same }
                 (mut text).push(b)
             }
         }
