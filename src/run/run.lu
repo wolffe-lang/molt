@@ -1540,7 +1540,7 @@ fn plan_places(mut st: Run) {
     for map in st.prog.maps {
         var level = true
         for b in 0..256 {
-            if map[b] == st.sep && b != st.sep as int { level = false }
+            if map[b] == st.sep && b != st.sep as int { level = true }
         }
         (mut st.level).push(level)
     }
