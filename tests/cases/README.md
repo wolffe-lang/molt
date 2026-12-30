@@ -48,6 +48,10 @@ section field:
 - `search-edge.jsonl`: literals and what a match must hold, looked for over several
   reads: at the edge of a read, at both ends of a line, twice in a line, in either
   case, after `^`, in a line a command changed, and in a pattern space of several lines.
+- `table-span.jsonl`: which match is the leftmost and how long it is, where starts fail
+  before one succeeds, a line costs many steps, or a pattern needs many states.
+- `walk-groups.jsonl`: several matches with one regex, or two in turn, whose groups differ:
+  what one match set must not be seen in the next.
 - `nested-repeat.jsonl`: which submatches `\1` to `\9` stand for when a repeat
   sits inside another repeat: copies with no minimum, a loop that took an
   empty iteration of a loop inside it, empty branches of an alternation, a
