@@ -760,7 +760,7 @@ fn substitute(
 ) -> bool ! {fatal} {
     let k = regex_for(mut st, st.prog.substs[index].regex)
     if k < 0 { return false }
-    if (place || ps.own) && st.plain[index] == re.sed_width(st.regexes[k]) {
+    if (place || ps.own) && st.plain[index] > 0 && st.plain[index] <= re.sed_width(st.regexes[k]) {
         if ps.own {
             return write_over(mut st, mut work, index, k, mut ps.bytes, ps.lo, ps.hi, -1)?
         }
