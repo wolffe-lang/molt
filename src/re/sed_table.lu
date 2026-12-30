@@ -1,0 +1,185 @@
+// molt's own file in the carried engine's module. Where a match is, found with a table: from each
+// place a match may begin, the table is read a byte at a time until no match can follow. The last
+// place it accepted is the longest end, and the first beginning that has one is the leftmost, so the
+// span is the byte machine's. A state is the set of places in the program that wait for a byte; it
+// is made when a text first needs it, from the carried machine's own steps.
+
+/// States past this many are not made: the byte machine answers from then on.
+const TABLE_STATES: int = 128
+
+/// Trying each beginning can cost the square of a window's length. After this many times its
+/// length in steps the byte machine, which cannot, takes over.
+const TABLE_TURNS: int = 4
+
+/// For each state and byte: 0 not known yet, 1 no match can follow, else the next state plus 2.
+struct SedTable {
+    next: List[int],
+    /// The places of state k are places[firsts[k]..firsts[k + 1]], in rising order.
+    places: List[int],
+    firsts: List[int],
+    accepts: List[bool],
+    enabled: bool,
+}
+
+fn sed_table_new(re: Regex) -> SedTable {
+    var refs = false
+    for has in re.backrefs { if has { refs = true } }
+    SedTable {
+        next: List[int](),
+        places: List[int](),
+        firsts: List[int](),
+        accepts: List[bool](),
+        enabled: !refs,
+    }
+}
+
+// The state of the places ws.next_pcs holds, made if it is new; -1 when there is no room.
+fn sed_table_state(re: Regex, mut ws: Workspace, mut t: SedTable) -> int {
+    let count = ws.next_count
+    // In rising order: few places, so by insertion.
+    var i = 1
+    while i < count {
+        let pc = ws.next_pcs[i]
+        var j = i
+        while j > 0 && ws.next_pcs[j - 1] > pc {
+            ws.next_pcs[j] = ws.next_pcs[j - 1]
+            j -= 1
+        }
+        ws.next_pcs[j] = pc
+        i += 1
+    }
+    var k = 0
+    while k < t.accepts.len {
+        let first = t.firsts[k]
+        if t.firsts[k + 1] - first == count {
+            i = 0
+            while i < count && t.places[first + i] == ws.next_pcs[i] { i += 1 }
+            if i == count { return k }
+        }
+        k += 1
+    }
+    if k >= TABLE_STATES { return -1 }
+    var accepts = false
+    i = 0
+    while i < count {
+        (mut t.places).push(ws.next_pcs[i])
+        if re.prog[ws.next_pcs[i]].op == ACCEPT { accepts = true }
+        i += 1
+    }
+    if k == 0 { (mut t.firsts).push(0) }
+    (mut t.firsts).push(t.places.len)
+    (mut t.accepts).push(accepts)
+    i = 0
+    while i < 256 {
+        (mut t.next).push(0)
+        i += 1
+    }
+    k
+}
+
+// Fill in what follows `state` on the byte at `pos`: the entry, or 0 when there is no room.
+fn sed_table_fill(
+    re: Regex,
+    mut ws: Workspace,
+    mut t: SedTable,
+    state: int,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    pos: int,
+) -> int {
+    new_generation(mut ws)
+    let b = bytes[pos]
+    var i = t.firsts[state]
+    let end = t.firsts[state + 1]
+    while i < end {
+        let inst = copy re.prog[t.places[i]]
+        if byte_consumes(re, inst, b) {
+            byte_closure(re, mut ws, inst.x, 0, bytes, lo, hi, pos + 1, false)
+        }
+        i += 1
+    }
+    var entry = 1
+    if ws.next_count > 0 {
+        let to = sed_table_state(re, mut ws, mut t)
+        if to < 0 { return 0 }
+        entry = to + 2
+    }
+    t.next[state * 256 + b as int] = entry
+    entry
+}
+
+// Whether the table may answer for this compile: no place in the program looks at what lies round
+// it, and the engine's own switches for its tests are off.
+fn sed_table_fits(ws: Workspace, t: SedTable) -> bool {
+    t.enabled && ws.dfa.simple && ws.prefilters && !ws.literal_scan
+}
+
+/// The leftmost match at or after `from`, and of those the longest; `fallback` when the table
+/// has no room or the window has cost too much.
+fn sed_table_span(
+    re: Regex,
+    mut ws: Workspace,
+    mut t: SedTable,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    from: int,
+) -> Span ! {none, fallback} {
+    if t.accepts.len == 0 {
+        new_generation(mut ws)
+        var k = 0
+        while k < re.starts.len {
+            byte_closure(re, mut ws, program_start(re, k, false), 0, bytes, lo, hi, from, false)
+            k += 1
+        }
+        if sed_table_state(re, mut ws, mut t) != 0 {
+            t.enabled = false
+            return fallback
+        }
+    }
+    var left = TABLE_TURNS * (hi - from) + 256
+    var start = from
+    while start <= hi {
+        var best = if t.accepts[0] then start else -1
+        var state = 0
+        var pos = start
+        while pos < hi {
+            var entry = t.next[state * 256 + bytes[pos] as int]
+            if entry == 0 {
+                entry = sed_table_fill(re, mut ws, mut t, state, bytes, lo, hi, pos)
+                if entry == 0 {
+                    t.enabled = false
+                    return fallback
+                }
+            }
+            if entry == 1 { break }
+            state = entry - 2
+            pos += 1
+            if t.accepts[state] { best = pos }
+        }
+        if best >= 0 { return Span { lo: start, hi: best } }
+        left -= pos - start
+        if left < 0 { return fallback }
+        start += 1
+    }
+    none
+}
+
+/// The table's answer and whether it has one: the span, or one at -1 when there is no match.
+fn sed_table_answer(
+    re: Regex,
+    mut ws: Workspace,
+    mut t: SedTable,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    from: int,
+) -> (Span, bool) {
+    let absent = Span { lo: -1, hi: -1 }
+    let span = sed_table_span(re, mut ws, mut t, bytes, lo, hi, from) else |e| match e {
+        none => { return (absent, true) },
+        fallback => { return (absent, false) },
+    }
+    (span, true)
+}
