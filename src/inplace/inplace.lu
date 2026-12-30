@@ -66,36 +66,8 @@ fn reason() -> str {
     os_error_text(os_error())
 }
 
-// Publish a second name for the old inode, including when it is a symlink.
-// A pre-existing backup is replaced atomically through a staged hard link.
-// Where a link cannot be made, retain the previous rename behavior.
+// Control: use the previous backup order.
 fn publish_backup(path: str, backup: str) -> str {
-    var present = false
-    var unavailable = false
-    fs_link(path, backup) else |e| match e {
-        exists => { present = true },
-        _ => { unavailable = true },
-    }
-    if !present && !unavailable { return "" }
-    if present {
-        let dir = dir_of(backup)
-        loop {
-            let staged = temporary_name(dir)
-            var collision = false
-            var unsupported = false
-            fs_link(path, staged) else |e| match e {
-                exists => { collision = true },
-                _ => { unsupported = true },
-            }
-            if collision { continue }
-            if unsupported { break }
-            var why = ""
-            fs_rename(staged, backup) else |_| { why = reason() }
-            // A rename between two names of the same inode is a no-op.
-            fs_remove(staged) else |_| {}
-            return why
-        }
-    }
     fs_rename(path, backup) else |_| { return reason() }
     ""
 }
