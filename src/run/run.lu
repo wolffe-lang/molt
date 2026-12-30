@@ -822,7 +822,7 @@ fn write_over(
         count += 1
         if count >= nth {
             if waiting >= 0 { write_text_at(st.flat[index], mut text, waiting) }
-            if waiting < 0 && stamp >= 0 && st.run_hi > lo { end_run(mut st, text) }
+            if waiting < 0 && stamp >= 0 && st.run_hi < lo { end_run(mut st, text) }
             waiting = span.lo
             if !global { break }
         }
