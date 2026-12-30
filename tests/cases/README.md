@@ -48,6 +48,8 @@ section field:
 - `search-edge.jsonl`: literals and what a match must hold, looked for over several
   reads: at the edge of a read, at both ends of a line, twice in a line, in either
   case, after `^`, in a line a command changed, and in a pattern space of several lines.
+- `refs-span.jsonl`: where a match with a back-reference lies: the farthest end, a path that
+  fails and gives its groups back, an empty or unset group, and loops round one.
 - `table-span.jsonl`: which match is the leftmost and how long it is, where starts fail
   before one succeeds, a line costs many steps, or a pattern needs many states.
 - `walk-groups.jsonl`: several matches with one regex, or two in turn, whose groups differ:
