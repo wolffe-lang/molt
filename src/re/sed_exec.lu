@@ -38,6 +38,9 @@ pub struct SedWork {
     /// The tables that find a span, one for each compile.
     newline_table: SedTable,
     nul_table: SedTable,
+    /// The walks that find a span with back-references, one for each compile (sed_refs.lu).
+    newline_refs: SedRefs,
+    nul_refs: SedRefs,
     /// The storage of the submatch walk (sed_captures.lu).
     walk: CapState,
     /// other's terminator, or -1 before one is needed.
@@ -138,6 +141,8 @@ pub fn sed_work(r: SedRegex) -> SedWork {
         other_work: workspace_new(r.by_nul),
         newline_table: sed_table_new(r.by_newline),
         nul_table: sed_table_new(r.by_nul),
+        newline_refs: sed_refs_new(r.by_newline),
+        nul_refs: sed_refs_new(r.by_nul),
         walk: cap_state_new(r.captures),
         other_byte: -1,
         searches: 0,
@@ -357,6 +362,18 @@ pub fn sed_search_chosen(
             from,
         )
         if known { return if span.lo < 0 then none else span }
+    }
+    if sed_scans(w) {
+        if choice == 1 && w.newline_refs.fits {
+            return sed_refs_span(r.by_newline, mut w.newline_refs, bytes, lo, hi, from) else {
+                return none
+            }
+        }
+        if choice == 2 && w.nul_refs.fits {
+            return sed_refs_span(r.by_nul, mut w.nul_refs, bytes, lo, hi, from) else {
+                return none
+            }
+        }
     }
     w.machine += 1
     if choice == 1 {

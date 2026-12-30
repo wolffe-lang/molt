@@ -1,0 +1,203 @@
+// molt's own file in the carried engine's module. The span of a pattern with back-references,
+// found by the walk the carried byte_backref_at makes, over the same program in the same order:
+// from each start, every path, and the farthest end any of them accepts. That walk keeps a
+// frame with every group for each step it takes. This one keeps a frame for each choice alone, and
+// what a group held before in a trail that is undone when a path fails.
+//
+// The carried walk also looks whether a path has come back to a place it was at, with the same
+// groups and nothing read since. Such a path can end nowhere new, so the answer is the same without
+// looking; but a loop that can go round without reading a byte would never end. A program that has
+// one is left to the carried walk (sed_refs_new).
+
+struct SedRefs {
+    /// Whether this walk may answer for the program.
+    fits: bool,
+    /// For each byte, whether a match can begin with it; `anywhere` when one can begin before
+    /// any byte, or at the end.
+    first: List[bool],
+    anywhere: bool,
+    groups: List[int],
+    trail: List[int],
+    frames: List[int],
+}
+
+// Where the program can go from `pc` without reading a byte: none, one or two places. A
+// back-reference may be to an empty group, so it counts as reading nothing.
+fn sed_refs_free(re: Regex, pc: int) -> (int, int) {
+    let inst = copy re.prog[pc]
+    if inst.op == SPLIT { return (inst.x, inst.y) }
+    if inst.op == JUMP || inst.op == SAVE || inst.op == REF { return (inst.x, -1) }
+    if inst.op >= BOL && inst.op <= WORD_END { return (inst.x, -1) }
+    (-1, -1)
+}
+
+// Whether the program can come back to a place without reading a byte. Places that lead only to
+// places already known not to are taken away, until nothing changes: what is left is a loop.
+fn sed_refs_loops(re: Regex) -> bool {
+    var clear = List[bool]()
+    for _ in 0..re.prog.len { (mut clear).push(false) }
+    var changed = true
+    while changed {
+        changed = false
+        var pc = re.prog.len - 1
+        while pc >= 0 {
+            if !clear[pc] {
+                let (x, y) = sed_refs_free(re, pc)
+                if (x < 0 || clear[x]) && (y < 0 || clear[y]) {
+                    clear[pc] = true
+                    changed = true
+                }
+            }
+            pc -= 1
+        }
+    }
+    for known in clear { if !known { return true } }
+    false
+}
+
+fn sed_refs_new(re: Regex) -> SedRefs {
+    var s = SedRefs {
+        fits: false,
+        first: List[bool](),
+        anywhere: false,
+        groups: List[int](),
+        trail: List[int](),
+        frames: List[int](),
+    }
+    if re.starts.len != 1 || !re.backrefs[0] { return s }
+    if re.options.utf8 || re.options.whole || re.options.word { return s }
+    if re.prog.len > 2048 || sed_refs_loops(re) { return s }
+    s.fits = true
+    for _ in 0..256 { (mut s.first).push(false) }
+    for _ in 0..20 { (mut s.groups).push(-1) }
+    var seen = List[bool]()
+    for _ in 0..re.prog.len { (mut seen).push(false) }
+    var todo = [program_start(re, 0, false)]
+    while todo.len > 0 {
+        let pc = (mut todo).pop() else 0
+        if seen[pc] { continue }
+        seen[pc] = true
+        let inst = copy re.prog[pc]
+        if inst.op == ACCEPT || inst.op == REF {
+            s.anywhere = true
+            continue
+        }
+        let (x, y) = sed_refs_free(re, pc)
+        if x >= 0 { (mut todo).push(x) }
+        if y >= 0 { (mut todo).push(y) }
+        if x < 0 {
+            var b = 0
+            while b < 256 {
+                if byte_consumes(re, inst, b as byte) { s.first[b] = true }
+                b += 1
+            }
+        }
+    }
+    s
+}
+
+// The farthest end of a match that begins at `origin`, or -1.
+fn sed_refs_at(
+    re: Regex,
+    mut s: SedRefs,
+    root: int,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    origin: int,
+) -> int {
+    var pc = root
+    var pos = origin
+    var best = -1
+    while true {
+        let inst = copy re.prog[pc]
+        let op = inst.op
+        var ok = false
+        if op == CHAR || op == CLASS || op == ANY {
+            if pos < hi && byte_consumes(re, inst, bytes[pos]) {
+                pos += 1
+                ok = true
+            }
+        } else if op == SPLIT {
+            (mut s.frames).push(inst.y)
+            (mut s.frames).push(pos)
+            (mut s.frames).push(s.trail.len)
+            ok = true
+        } else if op == JUMP {
+            ok = true
+        } else if op == SAVE {
+            if inst.arg < 20 {
+                (mut s.trail).push(inst.arg)
+                (mut s.trail).push(s.groups[inst.arg])
+                s.groups[inst.arg] = pos
+            }
+            ok = true
+        } else if op == REF {
+            let start = s.groups[2 * inst.arg]
+            let n = s.groups[2 * inst.arg + 1] - start
+            if start >= 0 && n >= 0 && n <= hi - pos {
+                var i = 0
+                if re.options.icase {
+                    while i < n &&
+                        ascii_fold(bytes[start + i] as int) == ascii_fold(bytes[pos + i] as int) {
+                        i += 1
+                    }
+                } else {
+                    while i < n && bytes[start + i] == bytes[pos + i] { i += 1 }
+                }
+                if i == n {
+                    pos += n
+                    ok = true
+                }
+            }
+        } else if op == ACCEPT {
+            if pos > best { best = pos }
+            // No end lies farther than the window's.
+            if pos == hi { break }
+        } else if byte_assertion(op, bytes, lo, hi, pos) {
+            ok = true
+        }
+        if ok {
+            pc = inst.x
+        } else {
+            if s.frames.len == 0 { break }
+            let mark = (mut s.frames).pop() else 0
+            pos = (mut s.frames).pop() else 0
+            pc = (mut s.frames).pop() else 0
+            while s.trail.len > mark {
+                let old = (mut s.trail).pop() else 0
+                let slot = (mut s.trail).pop() else 0
+                s.groups[slot] = old
+            }
+        }
+    }
+    // Give the storage back as it was, for the next start.
+    while s.trail.len > 0 {
+        let old = (mut s.trail).pop() else 0
+        let slot = (mut s.trail).pop() else 0
+        s.groups[slot] = old
+    }
+    (mut s.frames).reset()
+    best
+}
+
+/// The leftmost match at or after `from`, and of those the farthest end.
+fn sed_refs_span(
+    re: Regex,
+    mut s: SedRefs,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    from: int,
+) -> Span ! {none} {
+    let root = program_start(re, 0, false)
+    var start = if from < lo then lo else from
+    while start <= hi {
+        if s.anywhere || start < hi && s.first[bytes[start] as int] {
+            let end = sed_refs_at(re, mut s, root, bytes, lo, hi, start)
+            if end >= 0 { return Span { lo: start, hi: end } }
+        }
+        start += 1
+    }
+    none
+}
