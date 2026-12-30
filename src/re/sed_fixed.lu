@@ -115,7 +115,7 @@ fn sed_fixed_span(
         let end = start + f.bytes.len
         if end > hi { return none }
         if sed_fixed_at(f, re, mut stepped, text, start) { return Span { lo: start, hi: end } }
-        next = start + 1
+        if next >= from { return none }
     }
 }
 
