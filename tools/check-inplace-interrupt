@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interrupt in-place editing at visible filesystem checkpoints (isolated Linux)."""
+"""Interrupt in-place editing at an owned filesystem checkpoint."""
 import argparse
 import os
 from pathlib import Path
@@ -110,9 +110,10 @@ def no_links(molt, library):
              'LD_PRELOAD':str(library), 'LINK_WITNESS':str(marker)}
         result=subprocess.run([molt,'-i.bak','s/a/b/','input'],cwd=tmp,env=env,stdin=subprocess.DEVNULL,
                               capture_output=True,timeout=15)
-        good=(result.returncode==0 and content(work/'input')==NEW
+        attempted=marker.is_file()
+        good=(attempted and result.returncode==0 and content(work/'input')==NEW
               and content(work/'input.bak')==OLD and not list(work.glob('sed??????')))
-        print(f'{"PASS" if good else "FAIL"} inplace-no-hard-links link_attempt={int(marker.is_file())} exit={result.returncode}')
+        print(f'{"PASS" if good else "FAIL"} inplace-no-hard-links link_attempt={int(attempted)} exit={result.returncode}')
         return good
 
 
@@ -136,24 +137,64 @@ def existing_backup(molt):
         return passed
 
 
+def default_interrupt():
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
+
+
+def mac_checkpoint(argv, library, existing):
+    with tempfile.TemporaryDirectory(prefix='inplace-rename-checkpoint-') as tmp:
+        work = Path(tmp)
+        home = work / 'home'
+        home.mkdir()
+        (work / 'input').write_bytes(OLD)
+        os.link(work / 'input', work / 'old-link')
+        if existing:
+            (work / 'input.bak').write_bytes(b'stale\n')
+        env = {'PATH': '/usr/bin:/bin', 'HOME': str(home), 'TMPDIR': tmp, 'SHELL': '/bin/sh',
+               'LC_ALL': 'C', 'DYLD_INSERT_LIBRARIES': str(library), 'MOLT_RECORD_INTERRUPT': '1'}
+        result = subprocess.run(argv, cwd=work, env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, preexec_fn=default_interrupt, timeout=15)
+        expected = (-signal.SIGINT, OLD, OLD, OLD, b'', b'WITNESS before-install backup=1 original=1\n')
+        actual = (result.returncode, content(work / 'input'), content(work / 'input.bak'),
+                  content(work / 'old-link'), result.stdout, result.stderr)
+        row = 'inplace-rename-checkpoint-existing' if existing else 'inplace-rename-checkpoint'
+        print(f'CHECK {row}: expected={expected!r} actual={actual!r}', flush=True)
+        print(f'{"PASS" if actual == expected else "FAIL"} {row}', flush=True)
+        return actual == expected
+
+
+def mac_checkpoints(molt, cc):
+    with tempfile.TemporaryDirectory(prefix='inplace-mac-probe-') as tmp:
+        library = Path(tmp) / 'probe.dylib'
+        subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-dynamiclib',
+                        str(ROOT / 'inplace-rename-probe.c'), '-o', library], check=True, timeout=30)
+        argv = [molt, '-i.bak', 's/a/b/', 'input']
+        results = [mac_checkpoint(argv, library, existing) for existing in (False, True)]
+    print(f'inplace-interrupt: {sum(results)} passed, {len(results)-sum(results)} failed (macOS checkpoints)')
+    return int(not all(results))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bin', type=Path, required=True, help='molt executable')
-    parser.add_argument('--gnu', action='store_true', help='require the GNU sed 4.10 oracle')
+    parser.add_argument('--gnu', action='store_true', help='require the GNU sed 4.10 oracle on Linux')
     args = parser.parse_args()
-    if sys.platform != 'linux':
-        print('REFUSED Linux syscall-stop witness required')
+    if sys.platform not in ('linux', 'darwin') or (args.gnu and sys.platform != 'linux'):
+        print('REFUSED this witness requires Linux or macOS (GNU comparison: Linux only)')
         return 75
     cc = shutil.which('cc')
     if not cc:
         print('REFUSED cc required')
         return 75
     molt = args.bin.resolve()
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    if sys.platform == 'darwin':
+        return mac_checkpoints(molt, cc)
     if args.gnu:
         version = subprocess.check_output([molt, '--version'], text=True).splitlines()[0]
         assert version == 'sed (GNU sed) 4.10', version
         print(f'ORACLE {version}')
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     rows = (
         ('inplace-temp-int', 'sed', False, False),
         ('inplace-backup-int', 'input.bak', True, False),
