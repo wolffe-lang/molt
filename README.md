@@ -181,9 +181,11 @@ Linux.
   `owner-root-suid-no-output`). Set-group-ID without group execute stays on
   Linux (`owner-root-sgid-no-gexec`). On macOS both programs lose it
   (`inplace-mode-sgid-no-gexec`).
-- A suffix (`-iSUFFIX`, `--in-place=SUFFIX`) first renames the operand itself
-  to its backup name, so the backup is the old file, with its inode and its
-  other links (`inplace-hardlink-suffix`). An existing backup is replaced.
+- A suffix (`-iSUFFIX`, `--in-place=SUFFIX`) publishes a hard link to the old
+  inode as the backup, then renames the edited file over the original name.
+  An interrupted edit still has a file at that name. An existing backup is
+  replaced. Where hard links are unavailable, the original is renamed to
+  the backup first, as before. An interrupt can still leave a temporary file.
   A `*` in the suffix stands for the operand as given: `-ibak_*` on `f` makes
   `bak_f`, and on `d/f` it names `bak_d/f`, which fails unless the directory
   `bak_d` exists (`inplace-suffix-star-operand-in-dir`). A suffix with no `*`
