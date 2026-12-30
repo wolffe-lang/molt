@@ -18,6 +18,10 @@ pub struct SedRegex {
     nul_free: bool,
     /// What a scan of the bytes can tell before the engine is asked.
     scan: SedScan,
+    /// The places of a pattern that matches one length only (sed_fixed.lu).
+    fixed: SedFixed,
+    /// How long every match is, or -1.
+    width: int,
     /// Offset in the compiles' classes for a single class under +, or -1.
     run_class: int,
     /// How many groups the pattern opens.
@@ -117,8 +121,15 @@ pub fn sed_compile(
     } else {
         sed_scan_none(icase)
     }
+    let fixed = if newline_free && !scan.whole {
+        sed_fixed_new(parsed, newline_options, scan)
+    } else {
+        sed_fixed_none()
+    }
     SedRegex {
         scan: scan,
+        fixed: fixed,
+        width: sed_width_of(parsed),
         run_class: sed_run_class(parsed),
         by_newline: by_newline,
         by_nul: by_nul,
@@ -436,6 +447,24 @@ fn sed_scans(w: SedWork) -> bool {
     w.by_newline.prefilters && !w.by_newline.literal_scan
 }
 
+// The first match of a pattern of one length at or after `from`, by the chosen compile's classes.
+fn sed_fixed(
+    r: SedRegex,
+    mut w: SedWork,
+    bytes: List[byte],
+    hi: int,
+    from: int,
+    choice: int,
+) -> Span ! SearchErrors {
+    let span = if choice == 1 {
+        sed_fixed_span(r.fixed, r.by_newline, r.scan, mut w.seen, mut w.stepped, bytes, hi, from)?
+    } else {
+        sed_fixed_span(r.fixed, r.by_nul, r.scan, mut w.seen, mut w.stepped, bytes, hi, from)?
+    }
+    w.searches += 1
+    span
+}
+
 // The first run of a class's members at or after `from`.
 fn sed_class_run(
     re: Regex,
@@ -492,6 +521,9 @@ pub fn sed_span(
             w.searches += 1
             return Span { lo: lo, hi: lo + r.scan.head.len }
         }
+    }
+    if r.fixed.bytes.len > 0 && (choice == 1 || choice == 2) {
+        return sed_fixed(r, mut w, bytes, hi, start, choice)?
     }
     if r.scan.lit.len > 0 {
         let hit = sed_scan_literal(r.scan, mut w.seen, mut w.stepped, bytes, hi, start)
@@ -608,6 +640,10 @@ pub fn sed_matches_line(
             if !r.scan.leads { from = lo }
         }
         let choice = sed_choice(r, mut w, bytes, lo, hi)
+        if r.fixed.bytes.len > 0 && (choice == 1 || choice == 2) {
+            let span = sed_fixed(r, mut w, bytes, hi, lo, choice) else { return false }
+            return span.lo >= 0
+        }
         if choice == 1 {
             return sed_line_matches(
                 r.by_newline,

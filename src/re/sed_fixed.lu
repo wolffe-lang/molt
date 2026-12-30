@@ -1,0 +1,153 @@
+// molt's own file in the carried engine's module. A pattern that is a row of single bytes and
+// classes, each a set number of times, matches one length only. Its literal then lies at one
+// known place in every match, so where the scan finds the literal, the places round it are
+// checked and nothing else of the line is read. All matches are as long as each other: the first
+// is the leftmost longest.
+
+// More places than this are left to the engine.
+const FIXED_PLACES: int = 64
+
+/// The places of a pattern of one length; none when it is not one, or holds no literal.
+struct SedFixed {
+    /// For each place, the byte it takes (folded under I), or -1.
+    bytes: List[int],
+    /// For each place that takes no one byte, where its class begins in a compile's classes; -1
+    /// for any byte.
+    sets: List[int],
+    /// Which place the scan's literal begins at.
+    at: int,
+    icase: bool,
+}
+
+fn sed_fixed_none() -> SedFixed {
+    SedFixed { bytes: List[int](), sets: List[int](), at: 0, icase: false }
+}
+
+// The one byte a class holds, or -1.
+fn sed_fixed_only(p: Parser, base: int) -> int {
+    var only = -1
+    for b in 0..256 {
+        if p.classes[base + b] {
+            if only >= 0 { return -1 }
+            only = b
+        }
+    }
+    only
+}
+
+/// The places of a pattern, read from its parse, and where the scan's literal lies among them.
+fn sed_fixed_new(p: Parser, options: Options, scan: SedScan) -> SedFixed {
+    var f = sed_fixed_none()
+    f.icase = options.icase
+    if p.verify || p.has_ref || scan.anchored || scan.lit.len == 0 { return f }
+    var pending = [p.frames[0].alt]
+    var steps = 0
+    while pending.len > 0 {
+        let n = copy p.nodes[(mut pending).pop() else 0]
+        steps += 1
+        if steps > 1024 || f.bytes.len > FIXED_PLACES { return sed_fixed_none() }
+        if n.op == CAT_NODE {
+            (mut pending).push(n.b)
+            (mut pending).push(n.a)
+        } else if n.op == GROUP_NODE {
+            (mut pending).push(n.a)
+        } else if n.op == REPEAT_NODE {
+            if n.lower != n.upper || n.lower > FIXED_PLACES { return sed_fixed_none() }
+            for _ in 0..n.lower { (mut pending).push(n.a) }
+        } else if n.op == CHAR && n.arg >= 0 && n.arg <= 255 {
+            (mut f.bytes).push(literal_key(options, n.arg))
+            (mut f.sets).push(-1)
+        } else if n.op == CLASS {
+            let only = sed_fixed_only(p, n.arg * 256)
+            (mut f.bytes).push(if only >= 0 then literal_key(options, only) else -1)
+            (mut f.sets).push(n.arg * 256)
+        } else if n.op == ANY {
+            (mut f.bytes).push(-1)
+            (mut f.sets).push(-1)
+        } else if n.op != EMPTY_NODE {
+            return sed_fixed_none()
+        }
+    }
+    if f.bytes.len > FIXED_PLACES { return sed_fixed_none() }
+    while f.at + scan.lit.len <= f.bytes.len {
+        var k = 0
+        while k < scan.lit.len && f.bytes[f.at + k] == scan.lit[k] as int { k += 1 }
+        if k == scan.lit.len { return f }
+        f.at += 1
+    }
+    sed_fixed_none()
+}
+
+// Whether the pattern matches at `start`; the caller has seen that there is room. `re` is the
+// compile chosen for the window, which holds no byte that parts its lines.
+fn sed_fixed_at(f: SedFixed, re: Regex, mut stepped: int, text: List[byte], start: int) -> bool {
+    var i = 0
+    while i < f.bytes.len {
+        stepped += 1
+        let b = text[start + i] as int
+        if f.bytes[i] >= 0 {
+            let key = if f.icase then ascii_fold(b) else b
+            if key != f.bytes[i] { return false }
+        } else if f.sets[i] >= 0 && !re.classes[f.sets[i] + b] {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+/// The first match at or after `from`, all of it before `hi`.
+fn sed_fixed_span(
+    f: SedFixed,
+    re: Regex,
+    s: SedScan,
+    mut seen: SedSeen,
+    mut stepped: int,
+    text: List[byte],
+    hi: int,
+    from: int,
+) -> Span ! SearchErrors {
+    var next = from
+    loop {
+        let hit = sed_scan_literal(s, mut seen, mut stepped, text, hi, next + f.at)
+        if hit < 0 { return none }
+        let start = hit - f.at
+        let end = start + f.bytes.len
+        if end > hi { return none }
+        if sed_fixed_at(f, re, mut stepped, text, start) { return Span { lo: start, hi: end } }
+        next = start + 1
+    }
+}
+
+/// How long every match of a pattern is, read from its parse; -1 when that is not one number.
+/// Anchors and word edges take no byte.
+fn sed_width_of(p: Parser) -> int {
+    if p.verify || p.has_ref { return -1 }
+    var pending = [p.frames[0].alt]
+    var width = 0
+    var steps = 0
+    while pending.len > 0 {
+        let n = copy p.nodes[(mut pending).pop() else 0]
+        steps += 1
+        if steps > 1024 { return -1 }
+        if n.op == CAT_NODE {
+            (mut pending).push(n.b)
+            (mut pending).push(n.a)
+        } else if n.op == GROUP_NODE {
+            (mut pending).push(n.a)
+        } else if n.op == REPEAT_NODE {
+            if n.lower != n.upper || n.lower > 1024 { return -1 }
+            for _ in 0..n.lower { (mut pending).push(n.a) }
+        } else if n.op == CHAR || n.op == CLASS || n.op == ANY {
+            width += 1
+        } else if n.op != EMPTY_NODE && (n.op < BOL || n.op > WORD_END) {
+            return -1
+        }
+    }
+    width
+}
+
+/// How long every match of the regex is, or -1.
+pub fn sed_width(r: SedRegex) -> int {
+    r.width
+}

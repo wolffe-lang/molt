@@ -100,6 +100,7 @@ fn fixed_span(r: SedRegex, mut w: SedWork, engine: bool, text: List[byte], from:
 fn test_every_span_is_the_engines() {
     let letters = "ab-ab-A\n".bytes()
     var x = 11
+    var answered = 0
     for turn in 0..60 {
         let pattern = fixed_pattern(mut x)
         var d = diagnostics_new()
@@ -107,6 +108,7 @@ fn test_every_span_is_the_engines() {
             assert(false, "{pattern} compiles")
             return
         }
+        if r.fixed.bytes.len > 0 { answered += 1 }
         var w = sed_work(r)
         for _ in 0..4 {
             var text = List[byte]()
@@ -124,4 +126,5 @@ fn test_every_span_is_the_engines() {
             }
         }
     }
+    assert(answered > 30, "most of the patterns are answered from their literal: {answered}")
 }
