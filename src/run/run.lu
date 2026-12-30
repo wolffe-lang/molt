@@ -824,6 +824,7 @@ fn write_over(
             if waiting >= 0 { write_text_at(st.flat[index], mut text, waiting) }
             if waiting < 0 && stamp >= 0 && st.run_hi > lo { end_run(mut st, text) }
             waiting = span.lo
+            write_text_at(st.flat[index], mut text, waiting)
             if !global { break }
         }
         from = span.lo + size
