@@ -167,7 +167,7 @@ fn sed_refs_at(
             while s.trail.len > mark {
                 let old = (mut s.trail).pop() else 0
                 let slot = (mut s.trail).pop() else 0
-                s.groups[slot] = old
+                if old < 0 { s.groups[slot] = old }
             }
         }
     }
