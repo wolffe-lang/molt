@@ -175,7 +175,7 @@ fn sed_refs_at(
     while s.trail.len > 0 {
         let old = (mut s.trail).pop() else 0
         let slot = (mut s.trail).pop() else 0
-        s.groups[slot] = old
+        let _ = (slot, old)
     }
     (mut s.frames).reset()
     best
