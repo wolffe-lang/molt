@@ -3,8 +3,10 @@
 //! hard links keep the old bytes). The temporary file is DIR/sed and six random
 //! characters, created new with mode 0600, given the original's owner where
 //! that is allowed and its mode before the first write. With a suffix, the
-//! original is renamed to its backup first (each `*` in the suffix stands for
-//! the operand as given, directory and all). On any failure the temporary file
+//! backup names the old file before the replacement is renamed over it. If the
+//! filesystem does not permit hard links, the original is renamed to the backup
+//! first. Each `*` in a suffix stands for the operand as given, directory and all.
+//! On any failure the temporary file
 //! is removed and the original is left as it was. Measured with black-box runs
 //! of GNU sed 4.10.
 
@@ -62,6 +64,40 @@ pub fn backup_name(path: str, suffix: str) -> str {
 
 fn reason() -> str {
     os_error_text(os_error())
+}
+
+// Publish a second name for the old inode, including when it is a symlink.
+// A pre-existing backup is replaced atomically through a staged hard link.
+// Where a link cannot be made, retain the previous rename behavior.
+fn publish_backup(path: str, backup: str) -> str {
+    var present = false
+    var unavailable = false
+    fs_link(path, backup) else |e| match e {
+        exists => { present = true },
+        _ => { unavailable = true },
+    }
+    if !present && !unavailable { return "" }
+    if present {
+        let dir = dir_of(backup)
+        loop {
+            let staged = temporary_name(dir)
+            var collision = false
+            var unsupported = false
+            fs_link(path, staged) else |e| match e {
+                exists => { collision = true },
+                _ => { unsupported = true },
+            }
+            if collision { continue }
+            if unsupported { break }
+            var why = ""
+            fs_rename(staged, backup) else |_| { why = reason() }
+            // A rename between two names of the same inode is a no-op.
+            fs_remove(staged) else |_| {}
+            return why
+        }
+    }
+    fs_rename(path, backup) else |_| { return reason() }
+    ""
 }
 
 /// The backup name for the operand `name` under `suffix`, as bytes, for a
@@ -185,8 +221,9 @@ fn edit_files(mut st: run.Run, names: List[List[byte]], suffix: List[byte], out:
             fs_close(fd) else |_| {}
             if suffix_text != "" {
                 let backup = backup_name(path, suffix_text)
-                fs_rename(path, backup) else |_| {
-                    eprint("{st.program}: cannot rename {path} to {backup}: {reason()}")
+                let why = publish_backup(path, backup)
+                if why != "" {
+                    eprint("{st.program}: cannot rename {path} to {backup}: {why}")
                     give_up(mut st, temp)
                     return
                 }
