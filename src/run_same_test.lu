@@ -47,7 +47,31 @@ fn copied(path: str, text: str, size: int) -> int {
     st.outs[0].copied
 }
 
+// Whether the first command of a script may change a line in its chunk.
+fn settled(text: str) -> bool {
+    var failure = script.failure_new()
+    let prog = script.parse([copy text.bytes()], mut failure) else |_| {
+        assert(false, "{text} parses")
+        return false
+    }
+    let st = run.run_new(take prog, false, false, "sed", false, false)
+    for i in 0..st.prog.commands.len {
+        if st.prog.commands[i].name == 115 as byte { return st.settled[i] }
+    }
+    false
+}
+
 fn main() {
+    assert(
+        settled("s/a/b/") && settled("s/a/b/;p;$!N") && settled("/a/s//b/;t"),
+        "nothing after it searches",
+    )
+    assert(
+        !settled("s/a/b/;s/b/c/") && !settled("s/a/b/;/b/p") && !settled("s/a/b/;1,/b/p"),
+        "a search after it",
+    )
+    // Such a loop never ended when the scan was let count on the old bytes.
+    assert(!settled(":t\ns/a/b/;tt") && !settled(":t\ns/a/b/;bt"), "a jump that goes back to it")
     let path = "target/tests/molt-same"
     write_lines(path)
     let size = LINES / 3 * 29 + LINES / 3 * 2 * 24
