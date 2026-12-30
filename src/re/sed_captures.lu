@@ -1045,7 +1045,6 @@ fn cap_state_clear(mut st: CapState) {
     var t = st.trail.len
     while t >= 2 {
         t -= 2
-        st.regs[st.trail[t]] = st.trail[t + 1]
     }
     (mut st.trail).reset()
     (mut st.frames).reset()
