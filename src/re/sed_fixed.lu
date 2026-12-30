@@ -86,7 +86,7 @@ fn sed_fixed_at(f: SedFixed, re: Regex, mut stepped: int, text: List[byte], star
         stepped += 1
         let b = text[start + i] as int
         if f.bytes[i] >= 0 {
-            let key = if f.icase then ascii_fold(b) else b
+            let key = b
             if key != f.bytes[i] { return false }
         } else if f.sets[i] >= 0 && !re.classes[f.sets[i] + b] {
             return false
