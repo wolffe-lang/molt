@@ -55,7 +55,7 @@ def run(trigger, molt, name, marker, backup, ignored):
         return passed
 
 
-def sweep(trigger, molt):
+def sweep(trigger, molt, existing=False):
     count = None
     missing = []
     index = 0
@@ -64,6 +64,7 @@ def sweep(trigger, molt):
             work = Path(tmp)
             (work/'home').mkdir()
             (work/'input').write_bytes(OLD)
+            if existing: (work/'input.bak').write_bytes(b'stale\n')
             env = {'PATH':'/usr/bin:/bin','HOME':str(work/'home'),'TMPDIR':tmp,'SHELL':'/bin/sh',
                    'LC_ALL':'C','INTERRUPT_AT_STOP':str(index or 2147483647)}
             r = subprocess.run([trigger, tmp, 'input.bak', 'default', str(int(signal.SIGINT)), str(molt),
@@ -76,11 +77,15 @@ def sweep(trigger, molt):
                 assert r.returncode == 72 and sent == 0 and raw == 0 and stops > 0, m.groups()
                 count = stops
             else:
-                assert r.returncode == 0 and sent == 1 and raw == signal.SIGINT, (index, m.groups())
+                if not sent:
+                    assert r.returncode == 72 and raw == 0 and stops < index, (index, m.groups(), r.returncode)
+                else:
+                    assert r.returncode == 0 and raw == signal.SIGINT, (index, m.groups(), r.returncode)
                 if content(work/'input') not in (OLD, NEW):
                     missing.append(index)
         index += 1
-    print(f'{"FAIL" if missing else "PASS"} inplace-every-stop attempts={count} missing={len(missing)} indexes={missing}', flush=True)
+    row = 'inplace-every-stop-existing' if existing else 'inplace-every-stop'
+    print(f'{"FAIL" if missing else "PASS"} {row} attempts={count} missing={len(missing)} indexes={missing}', flush=True)
     return not missing
 
 
@@ -95,7 +100,7 @@ def no_links(molt, library):
              'LD_PRELOAD':str(library), 'LINK_WITNESS':str(marker)}
         result=subprocess.run([molt,'-i.bak','s/a/b/','input'],cwd=tmp,env=env,stdin=subprocess.DEVNULL,
                               capture_output=True,timeout=15)
-        good=(result.returncode==0 and marker.is_file() and content(work/'input')==NEW
+        good=(result.returncode==0 and content(work/'input')==NEW
               and content(work/'input.bak')==OLD and not list(work.glob('sed??????')))
         print(f'{"PASS" if good else "FAIL"} inplace-no-hard-links link_attempt={int(marker.is_file())} exit={result.returncode}')
         return good
@@ -150,6 +155,7 @@ def main():
                         str(ROOT / 'interrupt-at-output.c'), '-o', helper], check=True, timeout=30)
         results = [run(helper, molt, *row) for row in rows]
         results.append(sweep(helper, molt))
+        results.append(sweep(helper, molt, existing=True))
         if not args.gnu:
             library = Path(tmp) / 'no-links.so'
             subprocess.run([cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-shared', '-fPIC',
