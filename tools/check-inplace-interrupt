@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Interrupt in-place editing at visible filesystem checkpoints (isolated Linux)."""
+import argparse
+import os
+from pathlib import Path
+import re
+import resource
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent
+OLD = b'aaa\n'
+NEW = b'baa\n'
+
+
+def content(path):
+    return path.read_bytes() if path.exists() else None
+
+
+def run(trigger, molt, name, marker, backup, ignored):
+    with tempfile.TemporaryDirectory(prefix='inplace-interrupt-') as tmp:
+        directory = Path(tmp)
+        home = directory / 'home'
+        home.mkdir()
+        env = {'PATH': '/usr/bin:/bin', 'HOME': str(home), 'SHELL': '/bin/sh', 'LC_ALL': 'C', 'TMPDIR': tmp}
+        path = directory / 'input'
+        bak = directory / 'input.bak'
+        other = directory / 'old-link'
+        path.write_bytes(OLD)
+        os.link(path, other)
+        (directory / 'keep-me').write_bytes(b'untouched\n')
+        result = subprocess.run([trigger, tmp, marker, 'ignore' if ignored else 'default', str(int(signal.SIGINT)),
+                                 str(molt), '-i.bak' if backup else '-i', 's/a/b/', 'input'], cwd=directory,
+                                env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        raw = re.findall(rb'^WITNESS sent=1 raw=(\d+)$', result.stderr, re.M)
+        if result.returncode or len(raw) != 1:
+            raise RuntimeError(f'no controlled interruption: trigger exit {result.returncode}: {result.stderr[-300:]!r}')
+        st = int(raw[0])
+        actual = content(path)
+        saved = content(bak)
+        leaves = sorted(p.name for p in directory.glob('sed??????'))
+        unchanged = content(other) == OLD and content(directory / 'keep-me') == b'untouched\n'
+        if ignored:
+            good = os.WIFEXITED(st) and os.WEXITSTATUS(st) == 0 and actual == NEW
+            good &= saved == OLD if backup else saved is None
+        else:
+            good = os.WIFSIGNALED(st) and os.WTERMSIG(st) == signal.SIGINT and actual in (OLD, NEW)
+            good &= saved == OLD if marker == 'input.bak' else saved is None
+        passed = good and unchanged and not leaves
+        print(f'{"PASS" if passed else "FAIL"} {name} raw={st} original={actual!r} backup={saved!r}'
+              f' temporary={len(leaves)} unchanged={int(unchanged)}', flush=True)
+        return passed
+
+
+def existing_backup(molt):
+    with tempfile.TemporaryDirectory(prefix='inplace-existing-') as tmp:
+        directory = Path(tmp)
+        home = directory / 'home'
+        home.mkdir()
+        env = {'PATH': '/usr/bin:/bin', 'HOME': str(home), 'SHELL': '/bin/sh', 'LC_ALL': 'C', 'TMPDIR': tmp}
+        path = directory / 'input'
+        bak = directory / 'input.bak'
+        old_link = directory / 'old-link'
+        bak.write_bytes(b'stale\n')
+        path.write_bytes(OLD)
+        os.link(path, old_link)
+        result = subprocess.run([molt, '-i.bak', 's/a/b/', 'input'], cwd=directory, env=env,
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        passed = (result.returncode == 0 and content(path) == NEW and content(bak) == OLD and content(old_link) == OLD
+                  and not list(directory.glob('sed??????')))
+        print(f'{"PASS" if passed else "FAIL"} inplace-existing-backup', flush=True)
+        return passed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bin', type=Path, required=True, help='molt executable')
+    parser.add_argument('--gnu', action='store_true', help='require the GNU sed 4.10 oracle')
+    args = parser.parse_args()
+    if sys.platform != 'linux':
+        print('REFUSED Linux syscall-stop witness required')
+        return 75
+    cc = shutil.which('cc')
+    if not cc:
+        print('REFUSED cc required')
+        return 75
+    molt = args.bin.resolve()
+    if args.gnu:
+        version = subprocess.check_output([molt, '--version'], text=True).splitlines()[0]
+        assert version == 'sed (GNU sed) 4.10', version
+        print(f'ORACLE {version}')
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    rows = (
+        ('inplace-temp-int', 'sed', False, False),
+        ('inplace-backup-int', 'input.bak', True, False),
+        ('inplace-backup-ignored-int', 'input.bak', True, True),
+    )
+    with tempfile.TemporaryDirectory(prefix='inplace-trigger-') as tmp:
+        helper = str(Path(tmp) / 'trigger')
+        subprocess.run([cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-O2',
+                        str(ROOT / 'interrupt-at-output.c'), '-o', helper], check=True, timeout=30)
+        results = [run(helper, molt, *row) for row in rows]
+    results.append(existing_backup(molt))
+    print(f'inplace-interrupt: {sum(results)} passed, {len(results)-sum(results)} failed')
+    return int(not all(results))
+
+
+if __name__ == '__main__':
+    sys.exit(main())
