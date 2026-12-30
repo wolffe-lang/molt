@@ -1,0 +1,65 @@
+//! member: false
+
+// How many bytes are copied one at a time on the way out when lines are edited to the same
+// length: none, for such a line is changed where it was read and goes out with its neighbours.
+use run
+use script
+
+const LINES: int = 2700
+
+fn write_lines(path: str) {
+    var text = List[byte]()
+    for i in 0..LINES {
+        let line = if i % 3 == 0 {
+            "a line with level=info in it\n"
+        } else {
+            "a plain line of the log\n"
+        }
+        for b in line.bytes() { (mut text).push(b) }
+    }
+    fs_remove(path) else |_| {}
+    let fd = fs_create(path) else |_| { -1 }
+    assert(fd >= 0, "the input is made")
+    fs_write_chunk(fd, text) else |_| { assert(false, "the input is written") }
+    fs_close(fd) else |_| {}
+}
+
+// Bytes copied one at a time for `text` over the input, whose output is `size` bytes.
+fn copied(path: str, text: str, size: int) -> int {
+    var failure = script.failure_new()
+    let prog = script.parse([copy text.bytes()], mut failure) else |_| {
+        assert(false, "the script parses")
+        return -1
+    }
+    let out = "{path}-out"
+    fs_remove(out) else |_| {}
+    let fd = fs_create(out) else |_| { -1 }
+    assert(fd >= 0, "the output is made")
+    var st = run.run_new(take prog, false, false, "sed", false, false)
+    var r = run.reader_new([copy path.bytes()], "sed")
+    st.outs[0].fd = fd
+    run.stream(mut st, mut r, false)
+    run.finish(mut st)
+    fs_close(fd) else |_| {}
+    let written = fs_read_bytes(out) else |_| { List[byte]() }
+    assert(st.status == 0 && written.len == size, "{text}: {written.len} bytes out, not {size}")
+    fs_remove(out) else |_| {}
+    st.outs[0].copied
+}
+
+fn main() {
+    let path = "target/tests/molt-same"
+    write_lines(path)
+    let size = LINES / 3 * 29 + LINES / 3 * 2 * 24
+    // A line across two reads, and the lines beside it, are still copied.
+    let few = 8 * 1024
+    let s = copied(path, "s/level=info/level=note/", size)
+    assert(s < few, "a replacement of the same length copies nothing: {s} of {size}")
+    let g = copied(path, "s/i/x/g", size)
+    assert(g < few, "nor do several on a line: {g} of {size}")
+    let y = copied(path, "y/abc/xyz/", size)
+    assert(y < few, "nor does y: {y} of {size}")
+    let longer = copied(path, "s/level=info/level=notice/", size + LINES / 3 * 2)
+    assert(longer > few, "a longer one is put together: {longer}")
+    fs_remove(path) else |_| {}
+}
