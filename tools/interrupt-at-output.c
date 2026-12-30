@@ -59,6 +59,10 @@ int main(int argc, char **argv) {
     if (ptrace(PTRACE_SETOPTIONS, child, NULL, PTRACE_O_TRACESYSGOOD | PTRACE_O_EXITKILL)) die("trace options");
     int forward = 0;
     bool sent = false;
+    long stops = 0;
+    const char *control = getenv("INTERRUPT_AT_STOP");
+    const long at = control ? atol(control) : 0;
+    if (control && at < 1) return 64;
     for (;;) {
         int request = sent ? PTRACE_CONT : PTRACE_SYSCALL;
         if (ptrace(request, child, NULL, (void *)(long)forward)) die("advance child");
@@ -66,11 +70,12 @@ int main(int argc, char **argv) {
         if (!WIFSTOPPED(st)) break;
         int stop = WSTOPSIG(st);
         forward = stop == (SIGTRAP | 0x80) ? 0 : stop;
-        if (!sent && !forward && published(argv[1], argv[2])) {
+        if (!sent && !forward) ++stops;
+        if (!sent && !forward && (at ? stops == at : published(argv[1], argv[2]))) {
             if (kill(child, sig)) die("signal own stopped child");
             sent = true;
         }
     }
-    fprintf(stderr, "WITNESS sent=%d raw=%d\n", sent, st);
+    fprintf(stderr, "WITNESS sent=%d raw=%d stops=%ld\n", sent, st, stops);
     return sent && (WIFEXITED(st) || WIFSIGNALED(st)) ? 0 : 72;
 }

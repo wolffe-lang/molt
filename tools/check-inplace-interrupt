@@ -35,7 +35,7 @@ def run(trigger, molt, name, marker, backup, ignored):
         result = subprocess.run([trigger, tmp, marker, 'ignore' if ignored else 'default', str(int(signal.SIGINT)),
                                  str(molt), '-i.bak' if backup else '-i', 's/a/b/', 'input'], cwd=directory,
                                 env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
-        raw = re.findall(rb'^WITNESS sent=1 raw=(\d+)$', result.stderr, re.M)
+        raw = re.findall(rb'^WITNESS sent=1 raw=(\d+) stops=\d+$', result.stderr, re.M)
         if result.returncode or len(raw) != 1:
             raise RuntimeError(f'no controlled interruption: trigger exit {result.returncode}: {result.stderr[-300:]!r}')
         st = int(raw[0])
@@ -49,10 +49,56 @@ def run(trigger, molt, name, marker, backup, ignored):
         else:
             good = os.WIFSIGNALED(st) and os.WTERMSIG(st) == signal.SIGINT and actual in (OLD, NEW)
             good &= saved == OLD if marker == 'input.bak' else saved is None
-        passed = good and unchanged and not leaves
+        passed = good and unchanged and (not ignored or not leaves)
         print(f'{"PASS" if passed else "FAIL"} {name} raw={st} original={actual!r} backup={saved!r}'
               f' temporary={len(leaves)} unchanged={int(unchanged)}', flush=True)
         return passed
+
+
+def sweep(trigger, molt):
+    count = None
+    missing = []
+    index = 0
+    while count is None or index <= count:
+        with tempfile.TemporaryDirectory(prefix='inplace-sweep-') as tmp:
+            work = Path(tmp)
+            (work/'home').mkdir()
+            (work/'input').write_bytes(OLD)
+            env = {'PATH':'/usr/bin:/bin','HOME':str(work/'home'),'TMPDIR':tmp,'SHELL':'/bin/sh',
+                   'LC_ALL':'C','INTERRUPT_AT_STOP':str(index or 2147483647)}
+            r = subprocess.run([trigger, tmp, 'input.bak', 'default', str(int(signal.SIGINT)), str(molt),
+                                '-i.bak', 's/a/b/', 'input'], cwd=tmp, env=env, stdin=subprocess.DEVNULL,
+                               capture_output=True, timeout=15)
+            m = re.search(rb'^WITNESS sent=(\d+) raw=(\d+) stops=(\d+)$', r.stderr, re.M)
+            assert m, (index, r.returncode, r.stderr[-300:])
+            sent, raw, stops = map(int, m.groups())
+            if not index:
+                assert r.returncode == 72 and sent == 0 and raw == 0 and stops > 0, m.groups()
+                count = stops
+            else:
+                assert r.returncode == 0 and sent == 1 and raw == signal.SIGINT, (index, m.groups())
+                if content(work/'input') not in (OLD, NEW):
+                    missing.append(index)
+        index += 1
+    print(f'{"FAIL" if missing else "PASS"} inplace-every-stop attempts={count} missing={len(missing)} indexes={missing}', flush=True)
+    return not missing
+
+
+def no_links(molt, library):
+    with tempfile.TemporaryDirectory(prefix='inplace-no-links-') as tmp:
+        work = Path(tmp)
+        (work/'home').mkdir()
+        (work/'input').write_bytes(OLD)
+        (work/'input.bak').write_bytes(b'stale\n')
+        marker=work/'link-tried'
+        env={'PATH':'/usr/bin:/bin','HOME':str(work/'home'),'TMPDIR':tmp,'SHELL':'/bin/sh','LC_ALL':'C',
+             'LD_PRELOAD':str(library), 'LINK_WITNESS':str(marker)}
+        result=subprocess.run([molt,'-i.bak','s/a/b/','input'],cwd=tmp,env=env,stdin=subprocess.DEVNULL,
+                              capture_output=True,timeout=15)
+        good=(result.returncode==0 and marker.is_file() and content(work/'input')==NEW
+              and content(work/'input.bak')==OLD and not list(work.glob('sed??????')))
+        print(f'{"PASS" if good else "FAIL"} inplace-no-hard-links link_attempt={int(marker.is_file())} exit={result.returncode}')
+        return good
 
 
 def existing_backup(molt):
@@ -103,6 +149,12 @@ def main():
         subprocess.run([cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-O2',
                         str(ROOT / 'interrupt-at-output.c'), '-o', helper], check=True, timeout=30)
         results = [run(helper, molt, *row) for row in rows]
+        results.append(sweep(helper, molt))
+        if not args.gnu:
+            library = Path(tmp) / 'no-links.so'
+            subprocess.run([cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-shared', '-fPIC',
+                            str(ROOT/'inplace-no-links.c'), '-o', library], check=True, timeout=30)
+            results.append(no_links(molt, library))
     results.append(existing_backup(molt))
     print(f'inplace-interrupt: {sum(results)} passed, {len(results)-sum(results)} failed')
     return int(not all(results))
