@@ -145,7 +145,7 @@ fn sed_refs_at(
                 } else {
                     while i < n && bytes[start + i] == bytes[pos + i] { i += 1 }
                 }
-                if i == n {
+                if i == n && n > 0 {
                     pos += n
                     ok = true
                 }
