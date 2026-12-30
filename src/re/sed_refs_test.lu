@@ -1,0 +1,114 @@
+// molt's own tests of the span search with back-references: it answers without the carried walk,
+// gives that walk's span for every pattern, text and start, and leaves to it what it must.
+
+fn refs_bytes(s: str) -> List[byte] {
+    var out = List[byte]()
+    for b in s.bytes() { (mut out).push(b) }
+    out
+}
+
+// The span of `pattern` in `text`, and how many searches the engine's own machines ran.
+fn refs_search(pattern: str, icase: bool, text: str) -> (int, int, int) {
+    var d = diagnostics_new()
+    let r = sed_compile(refs_bytes(pattern), true, icase, mut d) else {
+        assert(false, "{pattern} compiles")
+        return (-2, -2, -2)
+    }
+    var w = sed_work(r)
+    let bytes = refs_bytes(text)
+    let choice = sed_choose(r, mut w, bytes, 0, bytes.len)
+    let span = sed_span(r, mut w, bytes, 0, bytes.len, 0, choice) else {
+        return (-1, -1, w.machine)
+    }
+    (span.lo, span.hi, w.machine)
+}
+
+fn test_a_word_said_twice_needs_no_carried_walk() {
+    let (lo, hi, machine) = refs_search(" ([a-z]+) \\1$", false, "one two three three")
+    assert(lo == 7 && hi == 19, "three three: {lo} {hi}")
+    assert(machine == 0, "the carried walk is not asked: {machine}")
+}
+
+fn test_a_reference_under_i_needs_no_carried_walk() {
+    let (lo, hi, machine) = refs_search("n(o)\\1", true, "xNOo")
+    assert(lo == 1 && hi == 4, "NOo: {lo} {hi}")
+    assert(machine == 0, "the carried walk is not asked: {machine}")
+}
+
+fn test_a_loop_that_reads_nothing_is_left_to_the_carried_walk() {
+    let (lo, hi, machine) = refs_search("(a*)*b\\1", false, "xaabaa")
+    assert(lo == 1 && hi == 6, "aabaa: {lo} {hi}")
+    assert(machine == 1, "the carried walk answers: {machine}")
+    let (from, to, asked) = refs_search("(a?)(\\1)*b", false, "xaab")
+    assert(from == 1 && to == 4, "aab: {from} {to}")
+    assert(asked == 1, "a reference may be empty, so its loop is one too: {asked}")
+}
+
+fn refs_next(mut x: int, n: int) -> int {
+    x = (x * 1103515245 + 12345) % 2147483648
+    x / 65536 % n
+}
+
+// A pattern with one or two groups and a reference to one of them.
+fn refs_pattern(mut x: int) -> str {
+    let groups = ["(a|ab)", "([ab]+)", "(a*)", "(b?)", "((a|b)c?)", "(.)", "(a|bc|c)"]
+    let atoms = ["", "a", "b*", ".", "[^a]", "c?", "(b|c)+", ".*", "$", "^"]
+    let marks = ["", "", "*", "+", "?", "{{1,2}}"]
+    let first = groups[refs_next(mut x, groups.len)]
+    let between = atoms[refs_next(mut x, atoms.len - 1)]
+    let mark = marks[refs_next(mut x, marks.len)]
+    let last = atoms[refs_next(mut x, atoms.len - 1)]
+    let head = if refs_next(mut x, 5) == 0 then "^" else ""
+    "{head}{first}{between}\\1{mark}{last}"
+}
+
+// Against the carried walk, over patterns, texts and starts.
+fn test_the_walk_agrees_with_the_carried_one() {
+    var x = 1229
+    var spans = 0
+    var answered = 0
+    for _ in 0..80 {
+        let pattern = refs_pattern(mut x)
+        var d = diagnostics_new()
+        let r = sed_compile(refs_bytes(pattern), true, refs_next(mut x, 4) == 0, mut d) else {
+            assert(false, "{pattern} compiles")
+            return
+        }
+        var w = sed_work(r)
+        for _ in 0..3 {
+            var text = List[byte]()
+            let n = refs_next(mut x, 9)
+            for _ in 0..n {
+                let b = refs_next(mut x, 7)
+                (mut text).push((if b < 6 then 97 + b / 2 else 65) as byte)
+            }
+            for from in 0..n + 1 {
+                let before = w.machine
+                let got = sed_search_chosen(r, mut w, text, 0, n, from, 1) else {
+                    Span { lo: -1, hi: -1 }
+                }
+                if w.machine == before { answered += 1 }
+                let want = find_span(
+                    r.by_newline,
+                    mut w.by_newline,
+                    text,
+                    0,
+                    n,
+                    from,
+                    false,
+                    false,
+                    false,
+                ) else {
+                    Span { lo: -1, hi: -1 }
+                }
+                assert(
+                    got.lo == want.lo && got.hi == want.hi,
+                    "{pattern} from {from}: {got.lo} {got.hi}, the carried walk {want.lo} {want.hi}",
+                )
+                if want.lo >= 0 { spans += 1 }
+            }
+        }
+    }
+    assert(spans > 200, "many searches find something: {spans}")
+    assert(answered > 400, "many are answered without the carried walk: {answered}")
+}
