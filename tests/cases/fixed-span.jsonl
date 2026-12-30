@@ -1,0 +1,54 @@
+{"name":"fixed-zip","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-6789\n1234-56789\n012345-67890\nno\n-\n12345-678\n12345-678x\nx2345-6789\n1234x-6789\n"}},"section":"subst"}
+{"name":"fixed-zip-global","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-678912345-6789 12345-6789-12345-6789\n12345-67890-1234\n1-12345-6789-9\n"}},"section":"subst"}
+{"name":"fixed-zip-second","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/2","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-6789 1-2 12345-6789 12345-6789\n12345-6789\n"}},"section":"subst"}
+{"name":"fixed-zip-second-global","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/2g","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-6789 1-2 12345-6789 12345-6789\n12345-6789\n"}},"section":"subst"}
+{"name":"fixed-zip-basic","argv":["s/[0-9]\\{5\\}-[0-9]\\{4\\}/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-6789 1-2\n[0-9]{5}-[0-9]{4}\n"}},"section":"subst"}
+{"name":"fixed-failed-then-found","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2-3-4-12345-6789\n----12345-6789\n12-34567-8901\n"}},"section":"subst"}
+{"name":"fixed-at-the-ends","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-6789\n12345-6789 \n 12345-6789\n12345-678\n2345-6789\n"}},"section":"subst"}
+{"name":"fixed-no-last-newline","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-678\n12345-6789"}},"section":"subst"}
+{"name":"fixed-short-lines","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/","f"],"stdin":{"text":""},"files":{"f":{"text":"-\n1-\n-1\n12345-\n-6789\n\n12345-6789\n"}},"section":"subst"}
+{"name":"fixed-across-lines","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-\n6789\n12345\n-6789\n12345-6789\n"}},"section":"subst"}
+{"name":"fixed-address","argv":["-nE","/[0-9]{5}-[0-9]{4}/p","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-6789\n1234-56789\n12345-678\nx12345-6789x\n"}},"section":"subst"}
+{"name":"fixed-address-not","argv":["-E","/[0-9]{5}-[0-9]{4}/!d","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-6789\n1234-56789\n12345-678\nx12345-6789x\n"}},"section":"subst"}
+{"name":"fixed-address-range","argv":["-nE","/[0-9]{2}-[0-9]/,/[a-c]=[x-z]/p","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2\n12-3\nq\na=w\nd=x\nb=y\nafter\n12-3\n"}},"section":"subst"}
+{"name":"fixed-last-regex","argv":["-E","/[0-9]{2}-[a-f]/s//<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"12-a 34-g 56-f\n1-a\n"}},"section":"subst"}
+{"name":"fixed-groups","argv":["-E","s/([0-9]{2})-([0-9]{2})/\\2-\\1/g","f"],"stdin":{"text":""},"files":{"f":{"text":"12-34 5-67 89-01\n1-23-45\n"}},"section":"subst"}
+{"name":"fixed-group-repeat","argv":["-E","s/([a-c]){3}=([x-z])/[\\1|\\2]/g","f"],"stdin":{"text":""},"files":{"f":{"text":"abc=x cba=y ab=z\naabc=xx\n"}},"section":"subst"}
+{"name":"fixed-group-repeat-pair","argv":["-E","s/([a-c][0-9]){2}:/[\\1]/g","f"],"stdin":{"text":""},"files":{"f":{"text":"a1b2: c3: a1b2c3:\nb2:\n"}},"section":"subst"}
+{"name":"fixed-icase","argv":["-E","s/[a-f]{2}x[0-9]/<&>/Ig","f"],"stdin":{"text":""},"files":{"f":{"text":"aBx1 ABX2 abX3 agx4\nzzx1\nFfX9\n"}},"section":"subst"}
+{"name":"fixed-icase-literal-ends","argv":["-E","s/k[a-f]{2}k/<&>/Ig","f"],"stdin":{"text":""},"files":{"f":{"text":"kabK Kabk kakk\nKAAK\n"}},"section":"subst"}
+{"name":"fixed-icase-negated","argv":["-E","s/[^a]x[^b]/<&>/Ig","f"],"stdin":{"text":""},"files":{"f":{"text":"axc bxc BXb BXC AXC\nqxB\n"}},"section":"subst"}
+{"name":"fixed-any","argv":["-E","s/.-./<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"a-b-c -d e- --- \n-\n---\n----\n"}},"section":"subst"}
+{"name":"fixed-any-three","argv":["s/...=.../<&>/","f"],"stdin":{"text":""},"files":{"f":{"text":"ab=cde\nabc=de\nabc=def\nxabc=defx\n====\n=======\n"}},"section":"subst"}
+{"name":"fixed-any-high-byte","argv":["-E","s/.=./<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"é=é x=é\n"}},"section":"subst"}
+{"name":"fixed-negated","argv":["-E","s/[^0-9]-[^0-9]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"a-b 1-b a-1 --- - - -\n"}},"section":"subst"}
+{"name":"fixed-newline-any","argv":["-E","N;N;s/.-./<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"a\n-b-\n-\n1\n2-\n3\n"}},"section":"subst"}
+{"name":"fixed-newline-negated","argv":["-E","N;s/[^a]=[^b]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"a=\n=b\nc=\nd\n"}},"section":"subst"}
+{"name":"fixed-newline-class","argv":["-E","N;s/[\\n ]=[a-c]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"a\n=b =c\n =a\n=d\n"}},"section":"subst"}
+{"name":"fixed-newline-literal","argv":["-E","N;s/[a-c]\\n[a-c]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"xa\nbx\nxa\nxb\n"}},"section":"subst"}
+{"name":"fixed-hold","argv":["-E","H;x;s/[a-c]=[a-c]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"a=b\n=c\nb=b=b\n"}},"section":"subst"}
+{"name":"fixed-null-data","argv":["-zE","s/[0-9]{5}-[0-9]{4}/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"12345-6789\n12345-6789\u000012345-678\u000012345-6789\u0000"}},"section":"subst"}
+{"name":"fixed-null-data-any","argv":["-zE","s/.-./<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"a\n-\nb\u0000-\u0000a-b\u0000"}},"section":"subst"}
+{"name":"fixed-two-literals","argv":["-E","s/[0-9]-[0-9]-[0-9]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2-3 1--2-3-4 1-2-3-4-5\n1-2\n-2-3-4\n"}},"section":"subst"}
+{"name":"fixed-literal-inside-class","argv":["-E","s/[-0-9]{2}-[-0-9]{2}/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"------ 12-34 1-2-3-4\n-----\n----\n"}},"section":"subst"}
+{"name":"fixed-literal-repeated","argv":["-E","s/[a-c]={3}[a-c]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"a===b a==b a====b c===c\n=======\na=b===c\n"}},"section":"subst"}
+{"name":"fixed-literal-longer","argv":["-E","s/[0-9]level=[a-z]{2}/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"1level=ab level=ab 2level=a 3level=abc\nlevellevel=ab4level=zz\n"}},"section":"subst"}
+{"name":"fixed-literal-in-two-places","argv":["-E","s/ab[0-9]ab[0-9]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"ab1ab2ab3 abab1ab2 ab1ab ab1ab2\n"}},"section":"subst"}
+{"name":"fixed-literal-last","argv":["-E","s/[0-9]{3}%/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"100% 99% 1000% %%\n%\n12%345%\n"}},"section":"subst"}
+{"name":"fixed-literal-first","argv":["s/%[0-9][0-9]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"%12 %1 %123 %%12\n%\n%1%23\n"}},"section":"subst"}
+{"name":"fixed-escaped-dot","argv":["-E","s/[0-9]{3}\\.[0-9]{3}/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"192.168.001.002 1.2 1234.567\n192-168\n"}},"section":"subst"}
+{"name":"fixed-named-class","argv":["-E","s/[[:alpha:]]{2}_[[:digit:]]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"ab_1 a_1 ab_c Zz_9\n"}},"section":"subst"}
+{"name":"fixed-empty-group","argv":["-E","s/()[0-9]-[0-9]()/[\\1&\\2]/g","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2 -3 4-\n"}},"section":"subst"}
+{"name":"fixed-zero-times","argv":["-E","s/x{0}[0-9]-[0-9]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2 x3-4\n"}},"section":"subst"}
+{"name":"fixed-optional-is-left","argv":["-E","s/[0-9]?-[0-9]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2 -3 45-6\n"}},"section":"subst"}
+{"name":"fixed-range-is-left","argv":["-E","s/[0-9]{1,3}-[0-9]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2 -3 1234-5\n"}},"section":"subst"}
+{"name":"fixed-choice-is-left","argv":["-E","s/([0-9]|ab)-[0-9]/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2 ab-3 b-4\n"}},"section":"subst"}
+{"name":"fixed-anchor-is-left","argv":["-E","s/^[0-9]-[0-9]/<&>/;s/[a-c]-[a-c]$/{&}/","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2 1-2\nx1-2\na-b a-b\na-bx\n"}},"section":"subst"}
+{"name":"fixed-edge-is-left","argv":["-E","s/\\b[0-9]-[0-9]\\b/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2 11-2 1-22\n"}},"section":"subst"}
+{"name":"fixed-refer-is-left","argv":["-E","s/([0-9])-\\1/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"1-1 1-2 2-2\n"}},"section":"subst"}
+{"name":"fixed-many-places","argv":["-E","s/[a-z]{40}=[a-z]{40}/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n"}},"section":"subst"}
+{"name":"fixed-empty-replacement","argv":["-E","s/[0-9]{2}-[0-9]//g","f"],"stdin":{"text":""},"files":{"f":{"text":"12-3\na12-3b12-34-5\n"}},"section":"subst"}
+{"name":"fixed-several-reads","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/g","f"],"stdin":{"text":""},"files":{"f":{"text":"a line of the log with 12-34 and 1234-5678 in it\na line of the log with 12-34 and 1234-5678 in it\na line of the log with 12-34 and 1234-5678 in it\n12345-6789 at the end of it 1-2\n","repeat":900}},"section":"subst"}
+{"name":"fixed-several-reads-address","argv":["-nE","/[0-9]{5}-[0-9]{4}/{=;p}","f"],"stdin":{"text":""},"files":{"f":{"text":"a line of the log with 12-34 and 1234-5678 in it\na line of the log with 12-34 and 1234-5678 in it\na line of the log with 12-34 and 1234-5678 in it\na line of the log with 12-34 and 1234-5678 in it\na line of the log with 12-34 and 1234-5678 in it\na line of the log with 12-34 and 1234-5678 in it\na line of the log with 12-34 and 1234-5678 in it\nhere 12345-6789\n","repeat":400}},"section":"subst"}
+{"name":"fixed-long-line","argv":["-E","s/[0-9]{5}-[0-9]{4}/<&>/g;s/$/./","f"],"stdin":{"text":""},"files":{"f":{"text":"1-2 1234-5678 12345-6789 ","repeat":6000}},"section":"subst"}
+{"name":"fixed-two-in-turn","argv":["-E","s/[0-9]{2}-[0-9]/<&>/g;s/[a-c]=[0-9]/{&}/g;s/>[0-9]/[&]/","f"],"stdin":{"text":""},"files":{"f":{"text":"12-34 a=1\nb=2 34-5\n12-3b=1\n"}},"section":"subst"}
