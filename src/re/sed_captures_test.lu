@@ -11,9 +11,8 @@ fn cap_group(pattern: str, extended: bool, line: str, group: int) -> str {
     let r = sed_compile(pat, extended, false, mut d) else { return "invalid" }
     var w = sed_work(r)
     let span = sed_search(r, mut w, bytes, 0, bytes.len, 0) else { return "no match" }
-    let caps = sed_captures(r, bytes, 0, bytes.len, span) else { return "no path" }
-    let from = caps[2 * group]
-    let to = caps[2 * group + 1]
+    let _ = sed_captures(r, mut w, bytes, 0, bytes.len, span) else { return "no path" }
+    let (from, to) = sed_group(w, group)
     "{from},{to}"
 }
 
@@ -180,4 +179,73 @@ fn test_captured_star_ends_loop() {
     assert(cap_group("((b*|(a*))+){{2}}", true, "ab", 3) == "2,2", "the star has no group")
     let looped = "(((b*)|(a*))+){{2,3}}"
     assert(cap_group(looped, true, "aba", 1) == "0,3", "a loop does not split the last a off")
+}
+
+// One regex's storage serves every match: nothing of a walk may be seen in the next.
+
+fn cap_regex(pattern: str) -> SedRegex ! {invalid} {
+    var pat = List[byte]()
+    for b in pattern.bytes() { (mut pat).push(b) }
+    var d = diagnostics_new()
+    let r = sed_compile(pat, true, false, mut d) else { return invalid }
+    r
+}
+
+fn cap_text(s: str) -> List[byte] {
+    var bytes = List[byte]()
+    for b in s.bytes() { (mut bytes).push(b) }
+    bytes
+}
+
+fn test_a_group_set_before_is_unset_again() {
+    let r = cap_regex("(x)?a") else {
+        assert(false, "it compiles")
+        return
+    }
+    var w = sed_work(r)
+    let bytes = cap_text("xaa")
+    let _ = sed_captures(r, mut w, bytes, 0, 3, Span { lo: 0, hi: 2 }) else { -1 }
+    let (lo, hi) = sed_group(w, 1)
+    assert(lo == 0 && hi == 1, "the x of the first match")
+    let _ = sed_captures(r, mut w, bytes, 0, 3, Span { lo: 2, hi: 3 }) else { -1 }
+    let (from, to) = sed_group(w, 1)
+    assert(from == -1 && to == -1, "no x in the second: {from} {to}")
+}
+
+fn test_a_walk_that_failed_leaves_nothing() {
+    let r = cap_regex("((a)|b)*c") else {
+        assert(false, "it compiles")
+        return
+    }
+    var w = sed_work(r)
+    let bytes = cap_text("abcbc")
+    let failed = sed_captures(r, mut w, bytes, 0, 5, Span { lo: 0, hi: 2 }) else { -1 }
+    assert(failed == -1, "no path ends before the c")
+    let taken = sed_captures(r, mut w, bytes, 0, 5, Span { lo: 3, hi: 5 }) else { -1 }
+    assert(taken > 0, "bc has a path")
+    let (lo, hi) = sed_group(w, 1)
+    let (from, to) = sed_group(w, 2)
+    assert(lo == 3 && hi == 4, "the b: {lo} {hi}")
+    assert(from == -1 && to == -1, "no a in it: {from} {to}")
+}
+
+fn test_the_storage_does_not_grow_with_matches() {
+    let r = cap_regex("((a|b?)*(a?){{1,3}})c") else {
+        assert(false, "it compiles")
+        return
+    }
+    var w = sed_work(r)
+    let bytes = cap_text("abac")
+    let first = sed_captures(r, mut w, bytes, 0, 4, Span { lo: 0, hi: 4 }) else { -1 }
+    assert(first > 0, "the first match has a path")
+    let trail = w.walk.trail.len
+    let frames = w.walk.frames.len
+    let slots = w.walk.slots.len
+    for _ in 0..50 {
+        let steps = sed_captures(r, mut w, bytes, 0, 4, Span { lo: 0, hi: 4 }) else { -1 }
+        assert(steps == first, "the same walk each time: {steps}, first {first}")
+    }
+    assert(w.walk.trail.len == trail, "the trail: {w.walk.trail.len}, first {trail}")
+    assert(w.walk.frames.len == frames, "the frames: {w.walk.frames.len}, first {frames}")
+    assert(w.walk.slots.len == slots, "the side table: {w.walk.slots.len}, first {slots}")
 }

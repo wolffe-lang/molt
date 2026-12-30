@@ -1021,34 +1021,53 @@ fn cap_walk(
 /// that ends where the search's match ends.
 pub error CaptureErrors = {steps, none}
 
-/// The submatches of the match `span` in the window lo..hi: twenty slots,
-/// start and end of \0 to \9, -1 for a group the path leaves unset. `steps`
-/// when the walk passes CAP_STEPS; `none` when no path of the model ends at
-/// the search's end (with a backreference the two may part).
-pub fn sed_captures(
-    r: SedRegex,
-    bytes: List[byte],
-    lo: int,
-    hi: int,
-    span: Span,
-) -> List[int] ! CaptureErrors {
+// The storage of the walks for one regex, with no group set.
+fn cap_state_new(c: SedCaptures) -> CapState {
     var regs = List[int]()
     var i = 0
-    while i < CAP_LOOPS + CAP_LOOP_REGS * r.captures.loops {
+    while i < CAP_LOOPS + CAP_LOOP_REGS * c.loops {
         (mut regs).push(if i < CAP_EMPTY_ANY then -1 else 0)
         i += 1
     }
-    var st = CapState {
+    CapState {
         regs: regs,
         trail: List[int](),
         frames: List[int](),
         slots: List[int](),
         steps: 0,
     }
+}
+
+// Forget the walk before. Its trail holds what every register it set held before, so undoing it
+// from the end gives the storage back as new, whether that walk found a path or not. A row of the
+// side table is cleared when it is taken.
+fn cap_state_clear(mut st: CapState) {
+    var t = st.trail.len
+    while t >= 2 {
+        t -= 2
+        st.regs[st.trail[t]] = st.trail[t + 1]
+    }
+    (mut st.trail).reset()
+    (mut st.frames).reset()
+    st.steps = 0
+}
+
+/// Find the submatches of the match `span` in the window lo..hi; sed_group then gives them, until
+/// the next call. The steps the walk took, or `steps` when it passes CAP_STEPS, or `none` when no
+/// path of the model ends at the search's end (with a backreference the two may part).
+pub fn sed_captures(
+    r: SedRegex,
+    mut w: SedWork,
+    bytes: List[byte],
+    lo: int,
+    hi: int,
+    span: Span,
+) -> int ! CaptureErrors {
+    cap_state_clear(mut w.walk)
     let found = cap_walk(
         r.captures,
         r.by_newline,
-        mut st,
+        mut w.walk,
         bytes,
         lo,
         hi,
@@ -1061,13 +1080,11 @@ pub fn sed_captures(
         return steps
     }
     if !found { return none }
-    var out = List[int]()
-    i = 0
-    while i < CAP_OPENS {
-        (mut out).push(st.regs[i])
-        i += 1
-    }
-    out[0] = span.lo
-    out[1] = span.hi
-    out
+    w.walk.steps
+}
+
+/// Where group 1 to 9 of the last sed_captures lies: its start, its end, both -1 when the path
+/// left it unset.
+pub fn sed_group(w: SedWork, group: int) -> (int, int) {
+    (w.walk.regs[2 * group], w.walk.regs[2 * group + 1])
 }
