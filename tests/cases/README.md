@@ -50,6 +50,11 @@ section field:
   case, after `^`, in a line a command changed, and in a pattern space of several lines.
 - `refs-span.jsonl`: where a match with a back-reference lies: the farthest end, a path that
   fails and gives its groups back, an empty or unset group, and loops round one.
+- `fixed-span.jsonl`: patterns that match one length only, round a literal: places that fail
+  and are tried again further on, the ends of a line, and patterns close to them that match
+  several lengths.
+- `same-length.jsonl`: replacements as long as what they replace, and `y`: lines printed
+  before and after the change, searched again, held, joined, and replaced by other lengths.
 - `table-span.jsonl`: which match is the leftmost and how long it is, where starts fail
   before one succeeds, a line costs many steps, or a pattern needs many states.
 - `walk-groups.jsonl`: several matches with one regex, or two in turn, whose groups differ:
