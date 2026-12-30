@@ -767,7 +767,6 @@ fn replace_in(
     // The submatches of the match in hand, read only when the replacement names a
     // group: one list made per call, not one per match (they add up over a long
     // line under `g`).
-    var caps = List[int]()
     // The pattern space does not change until the loop ends: choose its compile once.
     let choice = re.sed_choose_line(st.regexes[k], mut work[k], text, lo, hi, stamp, st.sep)
     while from <= hi {
@@ -799,7 +798,14 @@ fn replace_in(
             if !replaced { (mut out).reserve(hi - lo) }
             append_range(mut out, text, copied, span.lo)
             if groups {
-                caps = re.sed_captures(st.regexes[k], text, lo, hi, span) else |e| match e {
+                let _ = re.sed_captures(
+                    st.regexes[k],
+                    mut work[k],
+                    text,
+                    lo,
+                    hi,
+                    span,
+                ) else |e| match e {
                     steps => {
                         eprint(captures_message(st.program))
                         st.status = 4
@@ -816,8 +822,7 @@ fn replace_in(
                 if piece.group == 0 {
                     append_range(mut out, text, span.lo, span.hi)
                 } else if piece.group > 0 {
-                    let a = caps[2 * piece.group]
-                    let b = caps[2 * piece.group + 1]
+                    let (a, b) = re.sed_group(work[k], piece.group)
                     if a >= 0 && b >= a { append_range(mut out, text, a, b) }
                 } else {
                     for b in piece.literal { (mut out).push(b) }
