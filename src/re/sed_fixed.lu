@@ -72,7 +72,10 @@ fn sed_fixed_new(p: Parser, options: Options, scan: SedScan) -> SedFixed {
     while f.at + scan.lit.len <= f.bytes.len {
         var k = 0
         while k < scan.lit.len && f.bytes[f.at + k] == scan.lit[k] as int { k += 1 }
-        if k == scan.lit.len { return f }
+        if k == scan.lit.len {
+            if f.at > 1 { f.at -= 1 }
+            return f
+        }
         f.at += 1
     }
     sed_fixed_none()
