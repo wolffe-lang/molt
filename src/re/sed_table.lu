@@ -156,7 +156,7 @@ fn sed_table_span(
             if entry == 1 { break }
             state = entry - 2
             pos += 1
-            if t.accepts[state] { best = pos }
+            if t.accepts[state] && pos < hi { best = pos }
         }
         if best >= 0 { return Span { lo: start, hi: best } }
         left -= pos - start
