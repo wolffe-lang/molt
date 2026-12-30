@@ -81,6 +81,14 @@ const JOIN: int = 48
 // gathered: many small writes would cost more than the copy.
 const RUN: int = 4096
 
+// Once a turn has changed a line in its chunk its runs are written in portions of this many bytes,
+// others in one. Each write takes a copy of what it writes, and the peak follows its size: runs like these
+// were put together in the output's own buffer before, and may not hold more than that did.
+const PORTION: int = 8192
+
+// What a line changed in its chunk counts for: about what one put together takes.
+const EDITED: int = 256
+
 /// Write what is buffered; `io` when the write fails, or one before it did.
 pub fn flush(mut o: Out) -> () ! {io} {
     if o.error >= 0 { return io }
@@ -148,7 +156,7 @@ fn stream_byte(mut o: Out, b: byte) {
 // Bytes lo..hi of the chunk, whole lines nothing changed, whose length `held` has
 // already. Written before the buffer is full they may fail early; that is kept, and told
 // where the flush would have told it.
-fn put_run(mut o: Out, chunk: List[byte], lo: int, hi: int) {
+fn put_run(mut o: Out, chunk: List[byte], lo: int, hi: int, portion: int) {
     if o.error >= 0 { return }
     if hi - lo < RUN {
         o.copied += hi - lo
@@ -162,11 +170,16 @@ fn put_run(mut o: Out, chunk: List[byte], lo: int, hi: int) {
         }
         (mut o.buf).reset()
     }
-    var failed = -1
-    region piece {
-        fs_write_chunk(o.fd, chunk[lo..hi]) else |_| { failed = os_error() }
+    var at = lo
+    while at < hi && o.error < 0 {
+        let end = if hi - at > portion then at + portion else hi
+        var failed = -1
+        region piece {
+            fs_write_chunk(o.fd, chunk[at..end]) else |_| { failed = os_error() }
+        }
+        o.error = failed
+        at = end
     }
-    o.error = failed
 }
 
 /// Write bytes lo..hi as one line, with its newline when it had one; `sep` is
@@ -545,6 +558,20 @@ pub struct Run {
     sep: byte,
     /// -u: each line written out at once.
     unbuffered: bool,
+    /// For each command: nothing after it in the cycle searches the line or goes back, so it may
+    /// change the line in its chunk, whose old bytes a later search might still count on.
+    settled: List[bool],
+    /// For each `s`: the length of its replacement when that is the same text for every match and
+    /// parts no line; else -2, which no pattern's length is.
+    plain: List[int],
+    /// That text; empty for the others.
+    flat: List[List[byte]],
+    /// For each `y`: whether it makes no byte that parts lines out of another.
+    level: List[bool],
+    /// Whether the turn has changed a line in its chunk.
+    edited: bool,
+    /// What one cycle leaves in the turn's region, roughly, besides a pattern space of its own.
+    cost: int,
     /// How many outputs were looked at as a chunk was let go (the tests read it).
     visits: int,
     /// Bytes the searches read one at a time (the tests read it).
@@ -721,25 +748,97 @@ fn append_range(mut out: List[byte], b: List[byte], lo: int, hi: int) {
     }
 }
 
-// Replace in the pattern space; true when a replacement was made.
+// Replace in the pattern space; true when a replacement was made. `place` when the line may be
+// changed in its chunk; a space of its own always may.
 fn substitute(
     mut st: Run,
     mut work: List[re.SedWork],
-    s: script.Subst,
-    chunk: List[byte],
+    index: int,
+    place: bool,
+    mut chunk: List[byte],
     mut ps: Space,
 ) -> bool ! {fatal} {
+    let k = regex_for(mut st, st.prog.substs[index].regex)
+    if k < 0 { return false }
+    if (place || ps.own) && st.plain[index] == re.sed_width(st.regexes[k]) {
+        if ps.own {
+            return write_over(mut st, mut work, index, k, mut ps.bytes, ps.lo, ps.hi, -1)?
+        }
+        let changed = write_over(mut st, mut work, index, k, mut chunk, ps.lo, ps.hi, ps.stamp)?
+        if changed { turn_edits(mut st) }
+        return changed
+    }
     var out = List[byte]()
     let replaced = if ps.own {
-        replace_in(mut st, mut work, s, ps.bytes, ps.lo, ps.hi, -1, mut out)?
+        replace_in(mut st, mut work, index, k, ps.bytes, ps.lo, ps.hi, -1, mut out)?
     } else {
-        replace_in(mut st, mut work, s, chunk, ps.lo, ps.hi, ps.stamp, mut out)?
+        replace_in(mut st, mut work, index, k, chunk, ps.lo, ps.hi, ps.stamp, mut out)?
     }
     if replaced {
         ps.bytes = out
         space_whole(mut ps)
     }
     replaced
+}
+
+// The replacements made in `text` lo..hi where the matches are: every match of regex k is as long as
+// the replacement, which is the same text for each. True when there was one. A match is written over
+// once the next search is done, for a search may look at the byte before the place it starts from.
+// `stamp` as in replace_in: a line of the chunk that waits in the run in hand goes out first, as it was.
+fn write_over(
+    mut st: Run,
+    mut work: List[re.SedWork],
+    index: int,
+    k: int,
+    mut text: List[byte],
+    lo: int,
+    hi: int,
+    stamp: int,
+) -> bool ! {fatal} {
+    let nth = st.prog.substs[index].nth
+    let global = st.prog.substs[index].global
+    let size = st.plain[index]
+    let choice = re.sed_choose_line(st.regexes[k], mut work[k], text, lo, hi, stamp, st.sep)
+    var from = lo
+    var count = 0
+    var waiting = -1
+    while from <= hi {
+        let span = re.sed_span(
+            st.regexes[k],
+            mut work[k],
+            text,
+            lo,
+            hi,
+            from,
+            choice,
+        ) else |e| match e {
+            none => { break },
+            unsupported => {
+                eprint(unsupported_message(st.program))
+                st.status = 4
+                return fatal
+            },
+        }
+        count += 1
+        if count >= nth {
+            if waiting >= 0 { write_text_at(st.flat[index], mut text, waiting) }
+            if waiting < 0 && stamp >= 0 && st.run_hi > lo { end_run(mut st, text) }
+            waiting = span.lo
+            if !global { break }
+        }
+        from = span.lo + size
+    }
+    if waiting < 0 { return false }
+    write_text_at(st.flat[index], mut text, waiting)
+    true
+}
+
+fn write_text_at(flat: List[byte], mut text: List[byte], at: int) {
+    var k = at
+    for b in flat {
+        text[k] = b
+        k += 1
+    }
 }
 
 // `text` lo..hi with the replacements made, into out; false, and out empty, when
@@ -749,21 +848,27 @@ fn substitute(
 fn replace_in(
     mut st: Run,
     mut work: List[re.SedWork],
-    s: script.Subst,
+    index: int,
+    k: int,
     text: List[byte],
     lo: int,
     hi: int,
     stamp: int,
     mut out: List[byte],
 ) -> bool ! {fatal} {
-    let k = regex_for(mut st, s.regex)
-    if k < 0 { return false }
+    // The command's record is read in place: a copy would leave its lists in the turn's region for
+    // every line.
+    let nth = st.prog.substs[index].nth
+    let global = st.prog.substs[index].global
     var copied = lo
     var from = lo
     var previous = -1
     var count = 0
     var replaced = false
-    let groups = script.highest_group(s) > 0
+    let groups = script.highest_group(st.prog.substs[index]) > 0
+    // One text for every match, or pieces.
+    let same = st.plain[index] > 0
+    let pieces = if same then 0 else st.prog.substs[index].pieces.len
     // The submatches of the match in hand, read only when the replacement names a
     // group: one list made per call, not one per match (they add up over a long
     // line under `g`).
@@ -791,7 +896,7 @@ fn replace_in(
             continue
         }
         count += 1
-        if count >= s.nth {
+        if count >= nth {
             // Room for a result as long as the pattern space, at the first replacement:
             // grown a doubling at a time, it would leave each outgrown buffer in the
             // turn's region until the turn ends.
@@ -818,19 +923,23 @@ fn replace_in(
                     },
                 }
             }
-            for piece in s.pieces {
-                if piece.group == 0 {
+            if same {
+                for b in st.flat[index] { (mut out).push(b) }
+            }
+            for p in 0..pieces {
+                let group = st.prog.substs[index].pieces[p].group
+                if group == 0 {
                     append_range(mut out, text, span.lo, span.hi)
-                } else if piece.group > 0 {
-                    let (a, b) = re.sed_group(work[k], piece.group)
+                } else if group > 0 {
+                    let (a, b) = re.sed_group(work[k], group)
                     if a >= 0 && b >= a { append_range(mut out, text, a, b) }
                 } else {
-                    for b in piece.literal { (mut out).push(b) }
+                    for b in st.prog.substs[index].pieces[p].literal { (mut out).push(b) }
                 }
             }
             copied = span.hi
             replaced = true
-            if !s.global { break }
+            if !global { break }
         }
         previous = span.hi
         from = if span.hi == span.lo then span.hi + 1 else span.hi
@@ -843,7 +952,8 @@ fn replace_in(
 fn end_run(mut st: Run, chunk: List[byte]) {
     if st.run_lo == st.run_hi { return }
     st.visits += 1
-    put_run(mut st.outs[st.run_out], chunk, st.run_lo, st.run_hi)
+    let portion = if st.edited then PORTION else st.run_hi - st.run_lo
+    put_run(mut st.outs[st.run_out], chunk, st.run_lo, st.run_hi, portion)
     st.run_lo = 0
     st.run_hi = 0
 }
@@ -909,6 +1019,24 @@ fn write_space(mut st: Run, index: int, chunk: List[byte], ps: Space, newline: b
         write_line(mut st, index, chunk, ps.lo, ps.hi + 1)?
     } else {
         write_out(mut st, index, chunk, chunk, ps.lo, ps.hi, newline)?
+    }
+}
+
+// The turn has changed a line in its chunk. From here to its end its runs go out in portions, and
+// each cycle counts for more: such a turn makes nothing new, so it would go on for longer than one
+// that puts its lines together, and hold more chunks.
+fn turn_edits(mut st: Run) {
+    if st.edited { return }
+    st.edited = true
+    st.cost += EDITED
+}
+
+// Turn each of bytes lo..hi into what `map` makes of it.
+fn translate(map: List[byte], mut bytes: List[byte], lo: int, hi: int) {
+    var k = lo
+    while k < hi {
+        bytes[k] = map[bytes[k] as int]
+        k += 1
     }
 }
 
@@ -1029,13 +1157,14 @@ fn commands(
             } else if n == ch('d') {
                 return DELETE
             } else if n == ch('s') {
-                let s = copy st.prog.substs[cmd.subst]
-                if substitute(mut st, mut work, s, chunk, mut ps)? {
+                let place = st.settled[i]
+                if substitute(mut st, mut work, cmd.subst, place, mut chunk, mut ps)? {
                     st.replaced = true
-                    if s.print { write_space(mut st, out, chunk, ps, st.newline)? }
-                    if s.wfile >= 0 {
-                        write_space(mut st, st.wouts[s.wfile], chunk, ps, st.newline)?
+                    let wfile = st.prog.substs[cmd.subst].wfile
+                    if st.prog.substs[cmd.subst].print {
+                        write_space(mut st, out, chunk, ps, st.newline)?
                     }
+                    if wfile >= 0 { write_space(mut st, st.wouts[wfile], chunk, ps, st.newline)? }
                 }
             } else if n == ch('b') || n == ch('t') && st.replaced {
                 if n == ch('t') { st.replaced = false }
@@ -1119,12 +1248,13 @@ fn commands(
                     write_out(mut st, out, chunk, ps.bytes, ps.lo, k, true)?
                 }
             } else if n == ch('y') {
-                let map = copy st.prog.maps[cmd.map]
-                space_own(chunk, mut ps)
-                var k = 0
-                while k < ps.bytes.len {
-                    ps.bytes[k] = map[ps.bytes[k] as int]
-                    k += 1
+                if ps.own || !st.settled[i] || !st.level[cmd.map] {
+                    space_own(chunk, mut ps)
+                    translate(st.prog.maps[cmd.map], mut ps.bytes, ps.lo, ps.hi)
+                } else {
+                    if st.run_hi > ps.lo { end_run(mut st, chunk) }
+                    translate(st.prog.maps[cmd.map], mut chunk, ps.lo, ps.hi)
+                    turn_edits(mut st)
                 }
             }
         }
@@ -1191,7 +1321,7 @@ fn cycle(
         append_space(mut kept, chunk, ps)
     }
     if end == STOP || end == STOP_QUIET || end == QUIT { done = true }
-    64 * st.prog.commands.len + (if ps.own then 2 * ps.bytes.len else 0)
+    st.cost + (if ps.own then 2 * ps.bytes.len else 0)
 }
 
 fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} {
@@ -1202,6 +1332,8 @@ fn cycles(mut st: Run, mut r: Reader, separate: bool, out: int) -> () ! {fatal} 
     while !done {
         region turn {
             var work = workspaces(st)
+            st.edited = false
+            st.cost = 64 * st.prog.commands.len
             var chunk = copy r.carry
             r.loads += 1
             r.pos = 0
@@ -1352,9 +1484,16 @@ pub fn run_new(
         replaced: false,
         sep: if null_data then 0 as byte else 10 as byte,
         unbuffered: unbuffered,
+        settled: List[bool](),
+        plain: List[int](),
+        flat: List[List[byte]](),
+        level: List[bool](),
+        edited: false,
+        cost: 0,
         visits: 0,
         stepped: 0,
     }
+    plan_places(mut st)
     var i = 0
     while i < st.prog.commands.len {
         (mut st.active).push(false)
@@ -1378,6 +1517,48 @@ pub fn run_new(
         if !ok { return st }
     }
     st
+}
+
+// Note which commands may change a line where it was read.
+fn plan_places(mut st: Run) {
+    for i in 0..st.prog.commands.len { (mut st.settled).push(stays_settled(st.prog, i)) }
+    for s in st.prog.substs {
+        var text = List[byte]()
+        var same = true
+        for piece in s.pieces {
+            if piece.group >= 0 { same = false }
+            for b in piece.literal {
+                if b == st.sep { same = false }
+                (mut text).push(b)
+            }
+        }
+        // An empty text stays with the other way: it writes nothing.
+        if !same || text.len == 0 { (mut text).reset() }
+        (mut st.plain).push(if text.len > 0 then text.len else -2)
+        (mut st.flat).push(text)
+    }
+    for map in st.prog.maps {
+        var level = true
+        for b in 0..256 {
+            if map[b] == st.sep && b != st.sep as int { level = false }
+        }
+        (mut st.level).push(level)
+    }
+}
+
+// Whether no command after command i searches the line it leaves, or goes back to one that does.
+fn stays_settled(prog: script.Program, i: int) -> bool {
+    var k = i + 1
+    while k < prog.commands.len {
+        let cmd = copy prog.commands[k]
+        if cmd.name == ch('s') || cmd.a1.kind == script.REGEX || cmd.a2.kind == script.REGEX {
+            return false
+        }
+        // Where a label is has not been settled yet: a jump to one may go back.
+        if (cmd.name == ch('b') || cmd.name == ch('t')) && cmd.label >= 0 { return false }
+        k += 1
+    }
+    true
 }
 
 /// Flush every output; a write error is status 4.
