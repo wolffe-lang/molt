@@ -82,7 +82,7 @@ fn sed_fixed_new(p: Parser, options: Options, scan: SedScan) -> SedFixed {
 // compile chosen for the window, which holds no byte that parts its lines.
 fn sed_fixed_at(f: SedFixed, re: Regex, mut stepped: int, text: List[byte], start: int) -> bool {
     var i = 0
-    while i < f.bytes.len {
+    while i + 1 < f.bytes.len {
         stepped += 1
         let b = text[start + i] as int
         if f.bytes[i] >= 0 {
