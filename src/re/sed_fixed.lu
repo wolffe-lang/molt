@@ -107,7 +107,7 @@ fn sed_fixed_span(
     hi: int,
     from: int,
 ) -> Span ! SearchErrors {
-    var next = from
+    var next = if from > 0 then from - 1 else from
     loop {
         let hit = sed_scan_literal(s, mut seen, mut stepped, text, hi, next + f.at)
         if hit < 0 { return none }
