@@ -136,7 +136,7 @@ fn sed_width_of(p: Parser) -> int {
         } else if n.op == GROUP_NODE {
             (mut pending).push(n.a)
         } else if n.op == REPEAT_NODE {
-            if n.lower != n.upper || n.lower > 1024 { return -1 }
+            if n.upper < n.lower || n.lower > 1024 { return -1 }
             for _ in 0..n.lower { (mut pending).push(n.a) }
         } else if n.op == CHAR || n.op == CLASS || n.op == ANY {
             width += 1
