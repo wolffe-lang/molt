@@ -88,7 +88,7 @@ fn sed_refs_new(re: Regex) -> SedRefs {
         if x < 0 {
             var b = 0
             while b < 256 {
-                if byte_consumes(re, inst, b as byte) { s.first[b] = true }
+                if byte_consumes(re, inst, b as byte) && (inst.op != CHAR || b == inst.arg) { s.first[b] = true }
                 b += 1
             }
         }
