@@ -35,6 +35,9 @@ pub struct SedWork {
     by_nul: Workspace,
     other: Regex,
     other_work: Workspace,
+    /// The tables that find a span, one for each compile.
+    newline_table: SedTable,
+    nul_table: SedTable,
     /// other's terminator, or -1 before one is needed.
     other_byte: int,
     /// How many span searches this scratch has run (the tests read it).
@@ -131,6 +134,8 @@ pub fn sed_work(r: SedRegex) -> SedWork {
         by_nul: workspace_new(r.by_nul),
         other: copy r.by_nul,
         other_work: workspace_new(r.by_nul),
+        newline_table: sed_table_new(r.by_newline),
+        nul_table: sed_table_new(r.by_nul),
         other_byte: -1,
         searches: 0,
         machine: 0,
@@ -326,6 +331,30 @@ pub fn sed_search_chosen(
 ) -> Span ! SearchErrors {
     w.searches += 1
     w.stepped += hi - from
+    if choice == 1 && sed_table_fits(w.by_newline, w.newline_table) {
+        let (span, known) = sed_table_answer(
+            r.by_newline,
+            mut w.by_newline,
+            mut w.newline_table,
+            bytes,
+            lo,
+            hi,
+            from,
+        )
+        if known { return if span.lo < 0 then none else span }
+    }
+    if choice == 2 && sed_table_fits(w.by_nul, w.nul_table) {
+        let (span, known) = sed_table_answer(
+            r.by_nul,
+            mut w.by_nul,
+            mut w.nul_table,
+            bytes,
+            lo,
+            hi,
+            from,
+        )
+        if known { return if span.lo < 0 then none else span }
+    }
     w.machine += 1
     if choice == 1 {
         return find_span(
