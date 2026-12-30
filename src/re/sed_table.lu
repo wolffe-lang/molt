@@ -160,7 +160,7 @@ fn sed_table_span(
         }
         if best >= 0 { return Span { lo: start, hi: best } }
         left -= pos - start
-        if left < 0 { return fallback }
+        if left < 0 { return none }
         start += 1
     }
     none
