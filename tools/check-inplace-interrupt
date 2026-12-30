@@ -79,8 +79,18 @@ def sweep(trigger, molt, existing=False):
             else:
                 if not sent:
                     assert r.returncode == 72 and raw == 0 and stops < index, (index, m.groups(), r.returncode)
+                elif raw == 0:
+                    # A SIGINT queued at the last syscall-entry stop cannot
+                    # interrupt exit_group. Count it only if the edit committed.
+                    original = content(work / 'input')
+                    backup = content(work / 'input.bak')
+                    expected = (count, count, 0, NEW, OLD)
+                    actual = (index, stops, r.returncode, original, backup)
+                    print(f'CHECK terminal sweep stop: expected={expected!r} actual={actual!r}', flush=True)
+                    assert actual == expected, (expected, actual)
                 else:
-                    assert r.returncode == 0 and raw == signal.SIGINT, (index, m.groups(), r.returncode)
+                    assert r.returncode == 0 and raw == signal.SIGINT, (
+                        'expected interrupt', index, count, m.groups(), r.returncode)
                 if content(work/'input') not in (OLD, NEW):
                     missing.append(index)
         index += 1
